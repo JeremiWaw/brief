@@ -60,11 +60,18 @@ export async function login(emailRaw: string, password: string): Promise<LoginRe
   const emailOk = timingSafeEqualStr(email, cfg.email);
   if (!passOk || !emailOk) return { ok: false, error: "invalid" };
 
-  const user = await one<{ id: string; created: boolean }>(
-    `insert into users(email) values ($1) on conflict (email) do update set email = excluded.email
-     returning id, (xmax = 0) as created`,
-    [email],
-  );
+  // Single-owner app: if BRIEF_OWNER_EMAIL was changed, the one existing owner account takes the new address and keeps
+  // its preferences, watchlist and stories. (Only the configured owner can reach this point.)
+  const user =
+    (await one<{ id: string }>(
+      `update users set email = $1 where email <> $1 and (select count(*) from users) = 1
+         and not exists (select 1 from users where email = $1) returning id`,
+      [email],
+    )) ??
+    (await one<{ id: string }>(
+      `insert into users(email) values ($1) on conflict (email) do update set email = excluded.email returning id`,
+      [email],
+    ));
   if (!user) return { ok: false, error: "session" };
   await seedOwner(user.id);
 

@@ -13,7 +13,7 @@ free Supabase project and a free Vercel project (credentials below). No paid ser
 - No Docker/Postgres: local DB is PGlite served over the Postgres wire protocol (`npm run db:local`, port 54329, data in `.data/pglite`).
   It is single-connection; stop the dev server before connecting other clients to the same DB.
 - Playwright Chromium (headless shell) installed in `~/.cache/ms-playwright` for browser tests/screenshots.
-- `.env.local` (gitignored) contains a **local-only** owner hash for `m.simbierowicz@gmail.com`; the matching local password is in
+- `.env.local` (gitignored) contains a **local-only** owner hash for `the owner email in .env.local`; the matching local password is in
   `.data/local-dev-password.txt` (gitignored, mode 600). Generate a new hash for production — do not reuse the local one.
 - Kill servers with bracket patterns (`pkill -f "[n]ext start"`) so `pkill -f` doesn't match its own shell.
 

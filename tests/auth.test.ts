@@ -77,11 +77,24 @@ describe("owner sign-in", () => {
     process.env.BRIEF_OWNER_EMAIL = "owner@example.com";
   });
 
+  it("a new owner email keeps the existing owner's account and data", async () => {
+    const { login } = await import("@/lib/auth/session");
+    const before = await db.one<{ id: string }>(`select id from users`);
+    process.env.BRIEF_OWNER_EMAIL = "renamed@example.com";
+    expect((await login("renamed@example.com", PASS)).ok).toBe(true);
+    const after = await db.query<{ id: string; email: string }>(`select id, email from users`);
+    expect(after).toEqual([{ id: before!.id, email: "renamed@example.com" }]);
+    process.env.BRIEF_OWNER_EMAIL = "owner@example.com";
+    expect((await login("owner@example.com", PASS)).ok).toBe(true);
+  });
+
   it("logout deletes the server-side session", async () => {
     const { logout, getSession } = await import("@/lib/auth/session");
+    const count = async () => (await db.one<{ n: number }>(`select count(*)::int n from sessions`))!.n;
+    const before = await count();
     await logout();
     expect(await getSession()).toBeNull();
-    expect((await db.one<{ n: number }>(`select count(*)::int n from sessions`))!.n).toBe(0);
+    expect(await count()).toBe(before - 1); // only this device's session
   });
 
   it("rate-limits repeated failures per client IP", async () => {
