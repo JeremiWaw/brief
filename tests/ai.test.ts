@@ -30,7 +30,7 @@ beforeAll(async () => {
   await server.start();
   process.env.DATABASE_URL = "postgres://postgres:postgres@127.0.0.1:54378/postgres";
   process.env.GROQ_API_KEY = "test-key-not-real";
-  process.env.AI_DAILY_REQUEST_LIMIT = "5";
+  process.env.AI_DAILY_REQUEST_LIMIT = "12";
   db = await import("@/lib/db");
   await (await import("@/lib/seed")).seedCategories();
   owner = (await db.one<{ id: string }>(`insert into users(email) values ('ai@test') returning id`))!.id;
@@ -66,11 +66,24 @@ describe("AI recap", () => {
     expect(sports.lines[0]).toMatchObject({ type: "result", subtopic: "nba", articleIds: ["a24"] });
     expect(sports.lines[1]).toMatchObject({ type: "moment", subtopic: null }); // unknown type/sub-topic normalised
     expect(res.recap.sections.some((s) => s.category === "not-a-category")).toBe(false);
+    // Categories the model skipped still appear, from publisher text, so nothing silently disappears.
+    expect(res.recap.sections.find((s) => s.category === "world")?.mode).toBe("extractive");
+    expect(res.recap.mode).toBe("mixed");
     expect(res.recap.notes).toContain("ai");
     const body = lastBody();
     expect(body.response_format.type).toBe("json_schema");
     expect(body.messages[0].content).toContain("Polish");
     expect(body.messages[1].content).toContain("<items>");
+  });
+
+  it("reads refs however the model formats them", async () => {
+    vi.stubGlobal("fetch", groqReply({
+      lead: { text: "", refs: [] },
+      sections: [{ category: "sports", lines: [{ type: "result", subtopic: "", text: "Hawks i Riverside", refs: [`[${refOf("a24")}], ${refOf("a25")}`] }] }],
+    }));
+    const { generateAiRecap } = await import("@/lib/ai/recap");
+    const res = await generateAiRecap(owner, { groups, categories: demoCategories, period: "day", lang: "pl", base });
+    expect(res.ok && res.recap.sections.find((s) => s.category === "sports")!.lines[0].articleIds).toEqual(["a24", "a25"]);
   });
 
   it("fails cleanly when no line has a valid citation", async () => {
@@ -125,7 +138,7 @@ describe("headline translation", () => {
 
 describe("budget", () => {
   it("enforces the daily request budget without calling the provider", async () => {
-    await db.query(`update ai_usage set requests = 5 where owner_id = $1`, [owner]);
+    await db.query(`update ai_usage set requests = 12 where owner_id = $1`, [owner]);
     const spy = vi.fn();
     vi.stubGlobal("fetch", spy);
     const { structuredCompletion } = await import("@/lib/ai/provider");

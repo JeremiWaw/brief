@@ -224,7 +224,7 @@ export async function listWatchlist(ownerId: string): Promise<WatchItem[]> {
 
 /** How long a generated AI recap is reused before new stories justify spending another request. */
 const AI_REUSE_MINUTES: Record<RecapPeriod, number> = { day: 120, week: 720 };
-/** After an AI failure, don't retry for this long (keeps the free budget from draining on every page view). */
+/** After an AI failure, don't retry for this long, even if new stories arrived (keeps the free budget from draining). */
 const AI_RETRY_MINUTES = 30;
 
 async function fetchedDays(ownerId: string, since: Date): Promise<Set<string>> {
@@ -260,7 +260,7 @@ export async function getRecap(
     `select content, mode from daily_briefs
      where owner_id = $1 and period = $2 and language = $3 and brief_date = $7::date
        and ((mode = 'ai' and (input_hash = $4 or created_at > now() - make_interval(mins => $5)))
-         or (mode = 'extractive' and input_hash = $4 and created_at > now() - make_interval(mins => $6)))
+         or (mode = 'extractive' and created_at > now() - make_interval(mins => case when model = 'rate-limited' then 2 else $6 end)))
      order by (mode = 'ai') desc, created_at desc limit 1`,
     [ownerId, period, lang, hash, AI_REUSE_MINUTES[period], AI_RETRY_MINUTES, editionDate],
   );
@@ -271,11 +271,16 @@ export async function getRecap(
   if (cached?.mode === "extractive") return { ...base, notes: [...base.notes, "aiFailed"] };
   if (!opts.generateAi) return { ...base, aiPending: true };
 
+  const started = Date.now();
   const ai = await generateAiRecap(ownerId, { groups, categories, period, lang, base });
+  // One line per attempt in the server logs (Vercel → Logs); never the key or article text.
+  if (ai.ok) console.info(`[ai] ${period} recap ok (${ai.recap.mode}) in ${Date.now() - started} ms`);
+  else console.warn(`[ai] ${period} recap failed in ${Date.now() - started} ms: ${ai.error}`);
   await query(
     `insert into daily_briefs(owner_id, brief_date, input_hash, mode, model, content, period, language)
      values ($1, $2::date, $3, $4, $5, $6::jsonb, $7, $8) on conflict (owner_id, input_hash, mode) do nothing`,
-    [ownerId, editionDate, hash, ai.ok ? "ai" : "extractive", ai.ok ? ai.recap.model : null, JSON.stringify(ai.ok ? ai.recap : base), period, lang],
+    // A failure is remembered (model column marks a per-minute rate limit, which clears quickly) so page views don't retry it.
+    [ownerId, editionDate, hash, ai.ok ? "ai" : "extractive", ai.ok ? ai.recap.model : / 429 /.test(ai.error) ? "rate-limited" : null, JSON.stringify(ai.ok ? ai.recap : base), period, lang],
   );
   return ai.ok ? ai.recap : { ...base, notes: [...base.notes, "aiFailed"] };
 }

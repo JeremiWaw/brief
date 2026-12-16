@@ -3,8 +3,6 @@ import { requireUser } from "@/lib/auth/session";
 import { feedArticles, getCategories, getSourceAffinity, listSources, listWatchlist, localize } from "@/lib/repo";
 import { rankStories } from "@/lib/rank";
 import { SUBTOPICS } from "@/lib/topics";
-import { aiConfigured } from "@/lib/ai/provider";
-import { needsTranslation } from "@/lib/ai/translate";
 import { currentLang, getOwnerPrefs } from "@/lib/i18n-server";
 import { tr } from "@/lib/i18n";
 import { setViewMode } from "../actions";
@@ -48,7 +46,6 @@ export default async function FeedPage({ searchParams }: PageProps<"/feed">) {
   const older = articles.length === PAGE && oldest ? new URLSearchParams({ ...keep, sort, view, before: oldest }) : null;
   const catName = categories.find((c) => c.slug === category)?.name;
   const srcList = sources.filter((s) => s.status === "active" && (!category || s.category === category)).map((s) => ({ id: s.id, name: s.name }));
-  const translate = aiConfigured() ? stories.filter((s) => needsTranslation(s, lang)).slice(0, 40).map((s) => s.id) : [];
 
   return (
     <FeedView
@@ -66,7 +63,7 @@ export default async function FeedPage({ searchParams }: PageProps<"/feed">) {
       lang={lang}
       olderHref={older ? `/feed?${older}` : null}
       persistView={setViewMode}
-      translate={translate}
+     
     />
   );
 }

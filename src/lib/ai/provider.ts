@@ -63,6 +63,9 @@ export async function structuredCompletion<T>(
         model,
         temperature: 0.2,
         max_completion_tokens: opts.maxTokens,
+        // gpt-oss models reason before answering and that counts against max_completion_tokens; with the default effort the
+        // budget can be spent before any JSON is written (Groq then reports json_validate_failed). These tasks need little reasoning.
+        ...(/gpt-oss/.test(model) ? { reasoning_effort: "low" } : {}),
         messages: [
           { role: "system", content: opts.system },
           { role: "user", content: opts.user },
@@ -77,10 +80,17 @@ export async function structuredCompletion<T>(
     if (res.status === 429 && Number.isFinite(wait) && wait > 0 && wait <= 30) {
       await new Promise((r) => setTimeout(r, wait * 1000));
       res = await send();
+    } else if (res.status === 400) {
+      // Groq rejects an occasional malformed structured answer (json_validate_failed); a fresh sample usually passes.
+      const body = await res.clone().text().catch(() => "");
+      if (/json_validate_failed|does not match the expected schema/.test(body)) res = await send();
     }
     if (!res.ok) {
       await settle(ownerId, est, 0);
-      return { ok: false, error: `AI provider HTTP ${res.status}` };
+      // Provider error bodies are short JSON messages (no secrets); keep the gist for logs and the UI note.
+      const detail = (await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 300);
+      const retry = res.headers.get("retry-after");
+      return { ok: false, error: `AI provider HTTP ${res.status}${retry ? ` (retry after ${retry}s)` : ""}${detail ? `: ${detail}` : ""}` };
     }
     const body = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { total_tokens?: number } };
     await settle(ownerId, est, body.usage?.total_tokens ?? est);
@@ -93,7 +103,7 @@ export async function structuredCompletion<T>(
       return { ok: false, error: "AI returned invalid JSON" };
     }
     const data = opts.validate(parsed);
-    if (!data) return { ok: false, error: "AI output failed validation" };
+    if (!data) return { ok: false, error: `AI output failed validation: ${content.slice(0, 200)}` };
     return { ok: true, data, model };
   } catch (e) {
     await settle(ownerId, est, 0).catch(() => {});

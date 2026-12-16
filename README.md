@@ -60,11 +60,13 @@ advisory lock), seeds the source catalog, and the first refresh starts immediate
 ## Deploy (free tier)
 
 Verified 2026-12-16: Vercel Hobby functions run up to 300 s (Brief needs < 60 s per refresh step) and the Hobby plan stops at its
-limits instead of billing; Supabase Free gives 500 MB database per project and 2 free projects; the Supabase *shared pooler* is IPv4
-and requires prepared statements to be off (Brief sets `prepare: false`).
+limits instead of billing; Supabase Free gives 500 MB database per project and 2 free projects; the Supabase *session pooler* is IPv4
+(the direct connection is IPv6-only, which Vercel cannot reach). Brief sets `prepare: false` and keeps at most 3 connections per instance.
 
-1. **Supabase** → New project (Free). In *Connect* → *Transaction pooler*, copy the URI (port **6543**), e.g.
-   `postgres://postgres.<ref>:<db-password>@aws-0-<region>.pooler.supabase.com:6543/postgres`.
+1. **Supabase** → New project (Free). In *Connect* → *Session pooler*, copy the URI (port **5432**), e.g.
+   `postgres://postgres.<ref>:<db-password>@aws-0-<region>.pooler.supabase.com:5432/postgres`.
+   Do not use the transaction pooler (port 6543): it splits the driver's pipelined queries across server connections and
+   requests hang (found in production on 2026-12-16); Brief refuses that URL with a clear error.
    Brief only uses Supabase as Postgres: no Supabase Auth, and the migration revokes `anon`/`authenticated` grants and enables
    RLS with no policies, so the public anon key cannot read anything.
 2. **Vercel** → New project from this repository (Hobby). Framework preset: Next.js. Environment variables:

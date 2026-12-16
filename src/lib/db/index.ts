@@ -9,10 +9,26 @@ export type Db = {
 
 const g = globalThis as unknown as { __briefSql?: Sql; __briefMigrated?: Promise<void> };
 
-function connectionString(): string {
+export function connectionString(): string {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set. See .env.example.");
+  // Supabase's transaction pooler (port 6543) can split the driver's pipelined queries across server connections, which
+  // leaves queries waiting forever (seen in production 2026-12-16). The session pooler (port 5432) does not.
+  if (/pooler\.supabase\.com:6543\//.test(url)) {
+    throw new Error("DATABASE_URL uses Supabase's transaction pooler (port 6543). Use the Session pooler (same host, port 5432).");
+  }
   return url;
+}
+
+/** Upper bound for a single query: a stalled database fails the request quickly instead of hanging until the platform limit. */
+const QUERY_TIMEOUT_MS = 20_000;
+
+function withTimeout<T>(p: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error("Database query timed out"), { code: "QUERY_TIMEOUT" })), QUERY_TIMEOUT_MS);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
 function getSql(): Sql {
@@ -20,7 +36,7 @@ function getSql(): Sql {
     const url = connectionString();
     const local = /@(127\.0\.0\.1|localhost)[:/]/.test(url);
     g.__briefSql = postgres(url, {
-      // PGlite socket server is single-connection; Supabase pooler (transaction mode) needs prepare:false.
+      // PGlite socket server is single-connection. prepare:false keeps the driver compatible with poolers.
       max: local ? 1 : Number(process.env.DATABASE_POOL_MAX ?? 3),
       prepare: false,
       idle_timeout: 20,
@@ -35,7 +51,7 @@ function getSql(): Sql {
 function wrap(sql: Sql | postgres.TransactionSql): Db {
   return {
     async query<T>(text: string, params: unknown[] = []) {
-      const rows = await sql.unsafe(text, params as postgres.ParameterOrJSON<never>[]);
+      const rows = await withTimeout(sql.unsafe(text, params as postgres.ParameterOrJSON<never>[]));
       return rows as unknown as T[];
     },
   };

@@ -5,11 +5,19 @@ import { extractiveLine, RECAP_LINES, readingMinutes } from "../recap";
 import { defaultType, recapTypes, SUBTOPICS } from "../topics";
 import { LANG_NAMES } from "../format";
 
-const lineSchema = z.object({ type: z.string(), subtopic: z.string(), text: z.string().min(1).max(320), refs: z.array(z.string()).min(1).max(6) });
+// Lenient on size (the model sometimes cites many refs or runs long); limits are applied after parsing, not by rejecting.
+const lineSchema = z.object({ type: z.string(), subtopic: z.string(), text: z.string(), refs: z.array(z.string()) });
 const outSchema = z.object({
-  lead: z.object({ text: z.string().max(300), refs: z.array(z.string()).max(6) }),
-  sections: z.array(z.object({ category: z.string(), lines: z.array(lineSchema).max(8) })).max(12),
+  lead: z.object({ text: z.string(), refs: z.array(z.string()) }),
+  sections: z.array(z.object({ category: z.string(), lines: z.array(lineSchema) })),
 });
+
+/** Long lines are cut at a word boundary with an ellipsis rather than discarded. */
+function clip(text: string, max = 300): string {
+  const t = text.trim().replace(/\s+/g, " ");
+  if (t.length <= max) return t;
+  return t.slice(0, t.lastIndexOf(" ", max - 1)).replace(/[,;:–-]$/, "") + "…";
+}
 
 const jsonSchema = {
   type: "object",
@@ -73,7 +81,8 @@ Each line is a short summary of an event, NOT a headline:
 - Use ONLY facts present in the items (headline, publisher snippet, other outlets' headlines). No outside knowledge, numbers, names,
   scores or speculation. If an item says too little to state what happened, leave it out.
 - Items may be in any language; write every line in ${LANG_NAMES[lang]}. Keep names of people, teams, artists and products as written.
-- At most ${n} lines per category, most important first. Skip categories with nothing worth reporting. Never pad.
+- Cover every category that has items: at most ${n} lines per category, most important first. Never pad.
+- Report each development once, under the category where it fits best.
 - "type" must be one of the types listed for that category. "subtopic" must be one of its sub-topics, or "" if none fits.
 - Sports: state the result/score when an item gives it. Music: "Artist – Title" for releases and videos when stated.
   Business: include amounts only when stated.
@@ -120,9 +129,11 @@ function batches(groups: Map<string, RankedStory[]>, categories: Category[], sni
  */
 export async function generateAiRecap(
   ownerId: string,
-  args: { groups: Map<string, RankedStory[]>; categories: Category[]; period: RecapPeriod; lang: "pl" | "en"; base: Recap },
+  args: { groups: Map<string, RankedStory[]>; categories: Category[]; period: RecapPeriod; lang: "pl" | "en"; base: Recap; deadline?: number },
 ): Promise<{ ok: true; recap: Recap } | { ok: false; error: string }> {
   const { groups, categories, period, lang, base } = args;
+  // Stay well inside the serverless time limit: later batches are skipped (their categories stay extractive).
+  const deadline = args.deadline ?? Date.now() + 50_000;
   const snippetChars = period === "day" ? 200 : 140;
   const plan = batches(groups, categories, snippetChars);
   if (!plan.length) return { ok: false, error: "No stories" };
@@ -134,6 +145,11 @@ export async function generateAiRecap(
   let lastError = "";
 
   for (const [i, b] of plan.entries()) {
+    if (Date.now() > deadline) {
+      failures++;
+      lastError = "time budget used up";
+      break;
+    }
     const refToId = new Map(b.items.map((it) => [it.ref, it.s.id]));
     const allowed = new Set(b.categories.map((c) => c.slug));
     const withLead = i === 0;
@@ -142,7 +158,7 @@ export async function generateAiRecap(
       user: `Date: ${base.rangeEnd.slice(0, 10)}. Categories and formats:\n${formatGuide(b.categories)}\n<items>\n${b.items.map((it) => itemLine(it.ref, it.s, snippetChars)).join("\n\n")}\n</items>`,
       schemaName: "news_recap",
       schema: jsonSchema,
-      maxTokens: 1600,
+      maxTokens: 2500,
       validate: (v) => {
         const p = outSchema.safeParse(v);
         return p.success ? p.data : null;
@@ -154,7 +170,8 @@ export async function generateAiRecap(
       continue;
     }
     model = res.model;
-    const ids = (refs: string[]) => [...new Set(refs.map((r) => refToId.get(r.trim())).filter((x): x is string => !!x))];
+    // Accept refs however the model formats them ("A3", "[A3]", "A3, A5" in one entry).
+    const ids = (refs: string[]) => [...new Set(refs.flatMap((r) => r.match(/A\d+/g) ?? []).map((r) => refToId.get(r)).filter((x): x is string => !!x))];
     for (const sec of res.data.sections) {
       if (!allowed.has(sec.category)) continue;
       const types = new Set(recapTypes(sec.category).map((t) => t.key));
@@ -163,8 +180,8 @@ export async function generateAiRecap(
         .map((l) => ({
           type: types.has(l.type) ? l.type : defaultType(sec.category),
           subtopic: subs.has(l.subtopic) ? l.subtopic : null,
-          text: l.text.trim().replace(/\s+/g, " "),
-          articleIds: ids(l.refs),
+          text: clip(l.text),
+          articleIds: ids(l.refs).slice(0, 8),
         }))
         .filter((l) => l.text && l.articleIds.length > 0) // uncited lines are dropped
         .slice(0, RECAP_LINES[period]);
@@ -172,17 +189,27 @@ export async function generateAiRecap(
     }
     if (withLead && period === "week" && res.data.lead.text.trim()) {
       const leadIds = ids(res.data.lead.refs);
-      if (leadIds.length) lead = { text: res.data.lead.text.trim(), articleIds: leadIds };
+      if (leadIds.length) lead = { text: clip(res.data.lead.text), articleIds: leadIds };
     }
   }
 
   if (!sections.size) return { ok: false, error: lastError || "AI output had no valid citations" };
 
-  // Categories the AI skipped or failed on keep their extractive lines (marked as such in the UI).
+  // Every category with stories appears: ones the AI skipped or failed on keep their extractive lines (marked in the UI).
+  // A development already reported under an earlier category (same articles) is not repeated under a later one.
+  const seen = new Set<string>();
   const ordered = categories
     .filter((c) => groups.has(c.slug))
-    .map((c) => sections.get(c.slug) ?? (failures ? { category: c.slug, mode: "extractive" as const, lines: groups.get(c.slug)!.slice(0, RECAP_LINES[period]).map(extractiveLine) } : null))
-    .filter((s): s is Recap["sections"][number] => !!s);
+    .map((c) => sections.get(c.slug) ?? { category: c.slug, mode: "extractive" as const, lines: groups.get(c.slug)!.slice(0, RECAP_LINES[period]).map(extractiveLine) })
+    .map((sec) => ({
+      ...sec,
+      lines: sec.lines.filter((l) => {
+        const dup = l.articleIds.every((id) => seen.has(id));
+        l.articleIds.forEach((id) => seen.add(id));
+        return !dup;
+      }),
+    }))
+    .filter((s) => s.lines.length > 0);
 
   const recap: Recap = {
     ...base,

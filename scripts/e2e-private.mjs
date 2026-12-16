@@ -39,6 +39,11 @@ await page.waitForFunction(() => !document.body.innerText.includes("Sprawdzam ź
 await page.reload();
 check(await page.isVisible("h2:has-text('Przegląd dnia')"), "Today shows the daily recap");
 check((await page.locator("section[aria-labelledby=recap-day] li").count()) > 0, "daily recap has lines");
+// With AI configured, "preparing" must resolve to either the AI recap or a failure note (never spin forever).
+const settled = await page.waitForFunction(() => !document.body.innerText.includes("Przygotowuję przegląd AI"), null, { timeout: 90_000 }).then(() => true, () => false);
+check(settled, "AI recap preparation settles");
+const badge = (await page.textContent("section[aria-labelledby=recap-day]")) ?? "";
+console.log(`INFO recap mode: ${badge.includes("Bez AI") ? (badge.includes("niedostępne") ? "AI failed (note shown)" : "no AI") : "AI"}`);
 check(await page.isVisible("h2:has-text('Najważniejsze')"), "Today shows Top Stories");
 const sections = await page.locator("main section").evaluateAll((els) => els.map((e) => e.getAttribute("aria-labelledby")));
 check(sections.every((id) => ["recap-day", "watch-h", "top-h"].includes(id)), `no per-category sections on Today (${sections.join(",")})`);

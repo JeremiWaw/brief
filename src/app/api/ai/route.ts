@@ -10,6 +10,14 @@ import { rankForPeriod } from "@/lib/today";
 import { cleanSnippet } from "@/lib/text";
 
 export const dynamic = "force-dynamic";
+
+async function recentRateLimit(ownerId: string): Promise<boolean> {
+  const row = await query<{ n: number }>(
+    `select count(*)::int n from daily_briefs where owner_id = $1 and model = 'rate-limited' and created_at > now() - interval '2 minutes'`,
+    [ownerId],
+  );
+  return (row[0]?.n ?? 0) > 0;
+}
 // Up to a few free-tier requests in sequence, each with at most one short rate-limit wait (Vercel Hobby allows 300 s).
 export const maxDuration = 120;
 
@@ -50,14 +58,18 @@ export async function POST(req: Request) {
     changed = recap.mode !== "extractive";
   }
 
-  if (parsed.data.translate?.length) {
+  // Translations share the free per-minute token budget with the recap; skip them when the recap just hit the limit.
+  const recapRateLimited = parsed.data.period ? !changed && (await recentRateLimit(user.id)) : false;
+  if (parsed.data.translate?.length && !recapRateLimited) {
     // Owner-scoped lookup: ids from the client are only hints for which stored stories are on screen.
     const rows = await query<{ id: string; title: string; snippet: string; language: string | null }>(
       `select id, title, snippet, language from articles where owner_id = $1 and id = any($2::uuid[])`,
       [user.id, parsed.data.translate],
     );
     const clean = rows.map((r) => ({ ...r, snippet: cleanSnippet(r.snippet) }));
-    changed = (await translateArticles(user.id, clean, lang)) > 0 || changed;
+    const stored = await translateArticles(user.id, clean, lang);
+    console.info(`[ai] translated ${stored} of ${clean.length} requested headlines`);
+    changed = stored > 0 || changed;
   }
 
   return NextResponse.json({ changed }, { headers: { "cache-control": "no-store" } });

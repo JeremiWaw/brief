@@ -1,8 +1,6 @@
 import { SearchView } from "@/components/search-view";
 import { requireUser } from "@/lib/auth/session";
 import { getCategories, listSources, localize, searchArticles, storedArticleCount } from "@/lib/repo";
-import { aiConfigured } from "@/lib/ai/provider";
-import { needsTranslation } from "@/lib/ai/translate";
 import { currentLang, getOwnerPrefs } from "@/lib/i18n-server";
 import { tr } from "@/lib/i18n";
 
@@ -22,10 +20,9 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
   const res = q.trim() ? await searchArticles(user.id, q, { category, sourceId: source, onlyLang: prefs.onlyMyLanguage ? lang : null }) : null;
   const searched = res?.searched ?? (await storedArticleCount(user.id));
   const results = res ? await localize(user.id, res.articles, lang) : null;
-  const translate = aiConfigured() && results ? results.filter((a) => needsTranslation(a, lang)).slice(0, 40).map((a) => a.id) : [];
   return (
     <SearchView q={q} category={category} source={source} categories={categories}
       sources={sources.filter((s) => s.status === "active").map((s) => ({ id: s.id, name: s.name }))}
-      results={results} searched={searched} now={new Date().toISOString()} base="" lang={lang} translate={translate} />
+      results={results} searched={searched} now={new Date().toISOString()} base="" lang={lang} />
   );
 }

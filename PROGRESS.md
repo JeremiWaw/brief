@@ -84,6 +84,22 @@ badged “EN”; standings/live scores exist only where headlines state them (no
 - Decided: priority topics merged into Watchlist (done). Open: foreign-language display/translation; Polish AI quality (fallback: English).
 - GitHub: private repo JeremiWaw/brief, `main` pushed 2026-12-16. Vercel import in progress by the owner.
 
+## Production deployment (2026-12-16/17)
+- Live at https://brief-eight.vercel.app (Vercel Hobby, functions in `dub1`; Supabase Free, eu-west-1). Owner signs in with the
+  address in `BRIEF_OWNER_EMAIL`; changing it keeps the owner's data.
+- Incident 1: requests hung until Vercel's 300 s limit. Cause: Supabase's *transaction* pooler (port 6543) split postgres.js's pipelined
+  queries across server connections (`pg_stat_activity` showed queries `active` / `ClientRead`). Fix: *Session* pooler (port 5432);
+  Brief now refuses 6543 with a clear error, every query has a 20 s ceiling, login shows a database-failure category.
+- Incident 2: AI recap never appeared. Causes found against the real Groq API: gpt-oss reasoning consumed the output budget
+  (`json_validate_failed`) → `reasoning_effort: "low"` and larger budgets; occasional malformed structured output → one retry;
+  strict output limits rejected usable answers → lenient parsing + clipping; refs formatted as "A1, A2" → tolerant parsing;
+  model skipped categories → skipped ones keep publisher lines; translations competed for the 8K tokens/minute and ~100 requests/day
+  → translation only on Today and the opened article, at most half the daily budget; failures back off 30 min (2 min after a
+  per-minute rate limit); the page always settles ("preparing" is replaced by the result or a note); `[ai]` log lines in Vercel.
+- Verified live against Groq locally (2026-12-17): daily recap in Polish, all categories, ~2 s, ~4.5K tokens per request; headline
+  translation and article summary work. Quality: mostly accurate, with occasional mistranslations (e.g. "butterflies" → "birds",
+  "tour" → "turniej") and some sub-topic mislabels — relevant to the open decision on Polish vs English AI output.
+
 ## Pre-deployment security review of sign-in (2026-12-16)
 Reviewed `src/lib/auth/*`, `src/proxy.ts`, login actions, all server actions and API routes.
 - OK as built: single owner allowlist from env (no sign-up surface); generic error for wrong email or password; hash always computed
