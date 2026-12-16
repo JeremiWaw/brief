@@ -2,25 +2,55 @@ import crypto from "node:crypto";
 import type { Article, Category, Recap, RecapLine, RecapPeriod, RankedStory } from "./types";
 import { classifyLine, detectSubtopic } from "./topics";
 import { warsawDay } from "./format";
-import { wordCount } from "./text";
+import { firstSentence, normalizeForSearch, wordCount } from "./text";
 
 /** Lines per category: the daily recap is a 1–2 minute scan, the weekly one goes a little deeper. */
 export const RECAP_LINES: Record<RecapPeriod, number> = { day: 3, week: 5 };
 /** Candidates per category offered to the AI (it may merge several into one line). */
 export const RECAP_CANDIDATES: Record<RecapPeriod, number> = { day: 4, week: 6 };
-export const RECAP_WINDOW_HOURS: Record<RecapPeriod, number> = { day: 24, week: 7 * 24 };
+const DAY_WINDOW_HOURS = 24;
 /** The weekly recap ranks with a long half-life so the week's biggest stories outrank whatever broke this morning. */
 export const RECAP_HALF_LIFE: Record<RecapPeriod, number> = { day: 10, week: 72 };
 const MIN_STORIES = 3;
 const WORDS_PER_MINUTE = 230;
 
-/** Ranked stories inside the period window, grouped by category in display order, `perCategory` each. */
+export type RecapRange = { start: Date; end: Date };
+export type WeekChoice = "current" | "previous";
+
+/** UTC instant of 00:00 Europe/Warsaw on a calendar day (YYYY-MM-DD). */
+function warsawMidnight(day: string): Date {
+  const guess = Date.parse(`${day}T00:00:00Z`);
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Warsaw", hour: "2-digit", hourCycle: "h23", day: "2-digit" }).formatToParts(new Date(guess));
+  const hour = Number(parts.find((p) => p.type === "hour")!.value); // 1 (CET) or 2 (CEST) at UTC midnight
+  return new Date(guess - hour * 3_600_000);
+}
+
+/**
+ * Weekly recaps are fixed Monday–Sunday editions (Europe/Warsaw): "current" runs from this Monday to now,
+ * "previous" is last week's complete edition.
+ */
+export function weekRange(now: Date, which: WeekChoice = "current"): RecapRange {
+  const today = warsawDay(now);
+  const weekday = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7; // Monday = 0
+  const monday = new Date(Date.parse(`${today}T12:00:00Z`) - (weekday + (which === "previous" ? 7 : 0)) * 86_400_000).toISOString().slice(0, 10);
+  const start = warsawMidnight(monday);
+  if (which === "current") return { start, end: now };
+  const nextMonday = new Date(Date.parse(`${monday}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+  return { start, end: warsawMidnight(nextMonday) };
+}
+
+export function defaultRange(period: RecapPeriod, now: Date): RecapRange {
+  return period === "day" ? { start: new Date(now.getTime() - DAY_WINDOW_HOURS * 3_600_000), end: now } : weekRange(now, "current");
+}
+
+/** Ranked stories inside the period's range, grouped by category in display order, `perCategory` each. */
 export function selectRecapStories(
   ranked: RankedStory[], categories: Category[], now: Date, period: RecapPeriod, perCategory = RECAP_CANDIDATES[period],
+  range: RecapRange = defaultRange(period, now),
 ): Map<string, RankedStory[]> {
-  const inWindow = (h: number) => ranked.filter((s) => now.getTime() - Date.parse(s.sortAt) <= h * 3_600_000);
-  let recent = inWindow(RECAP_WINDOW_HOURS[period]);
-  if (period === "day" && recent.length < MIN_STORIES) recent = inWindow(48);
+  const within = (start: number) => ranked.filter((s) => Date.parse(s.sortAt) >= start && Date.parse(s.sortAt) < range.end.getTime() + 60_000);
+  let recent = within(range.start.getTime());
+  if (period === "day" && recent.length < MIN_STORIES) recent = within(now.getTime() - 48 * 3_600_000);
   const out = new Map<string, RankedStory[]>();
   for (const c of categories) {
     const list = recent.filter((s) => s.category === c.slug).slice(0, perCategory);
@@ -62,27 +92,44 @@ export function coverageGaps(fetchedDays: Set<string>, start: Date, end: Date): 
   return [...new Set(gaps)];
 }
 
+/**
+ * Without AI, a line should still say what happened rather than repeat the headline: use the publisher's own opening
+ * sentence when it is a real sentence that adds to the headline, otherwise fall back to the headline.
+ */
+/** Openers that only make sense after the headline ("She says…", "They want…", "In which…", "To jest…"). */
+const DEPENDENT_OPENER = /^(["“„'‘]?)(he|she|they|it|its|it's|this|these|those|that|there|here|here's|in which|we|you|i|his|her|their|but|and|so|also|now|ona|on|oni|one|ono|to|ten|ta|te|tam|tu|tutaj|jego|jej|ich|ale|więc|też|teraz)\b/i;
+
+export function eventText(s: Pick<RankedStory, "title" | "snippet">): string {
+  const sentence = s.snippet ? firstSentence(s.snippet, 240).trim() : "";
+  if (wordCount(sentence) < 8 || DEPENDENT_OPENER.test(sentence) || /(\.\.\.|…)$/.test(sentence)) return s.title;
+  const a = normalizeForSearch(sentence);
+  const b = normalizeForSearch(s.title);
+  if (a === b || a.startsWith(b)) return s.title;
+  return sentence;
+}
+
 export function extractiveLine(s: RankedStory): RecapLine {
   return {
     type: classifyLine(s),
     subtopic: detectSubtopic(s),
-    text: s.title,
+    text: eventText(s),
     articleIds: [s.id, ...s.related.map((r) => r.id)],
     translated: !!s.translatedFrom,
   };
 }
 
 /**
- * Recap without AI: the top publisher headlines per category, typed by keyword rules (result, transfer, release…).
- * Never generates text; never pads a thin day.
+ * Recap without AI: per category, what happened in the publisher's own words (opening sentence, else headline), typed by
+ * keyword rules (result, transfer, release…). Never generates text; never pads a thin day.
  */
 export function buildExtractiveRecap(args: {
-  groups: Map<string, RankedStory[]>; period: RecapPeriod; lang: "pl" | "en"; now: Date; gaps?: string[];
+  groups: Map<string, RankedStory[]>; period: RecapPeriod; lang: "pl" | "en"; now: Date; gaps?: string[]; range?: RecapRange;
 }): Recap {
   const { groups, period, lang, now } = args;
+  const range = args.range ?? defaultRange(period, now);
   const all = [...groups.values()].flat();
   const top = period === "week" && all.length ? [...all].sort((a, b) => b.score - a.score)[0] : null;
-  const lead = top ? { text: top.title, articleIds: [top.id, ...top.related.map((r) => r.id)] } : null;
+  const lead = top ? { text: eventText(top), articleIds: [top.id, ...top.related.map((r) => r.id)] } : null;
   // The story of the week is shown once, above the categories, not again as its category's first line.
   const sections = [...groups.entries()]
     .map(([category, list]) => ({
@@ -97,8 +144,8 @@ export function buildExtractiveRecap(args: {
     mode: "extractive",
     model: null,
     generatedAt: now.toISOString(),
-    rangeStart: new Date(now.getTime() - RECAP_WINDOW_HOURS[period] * 3_600_000).toISOString(),
-    rangeEnd: now.toISOString(),
+    rangeStart: range.start.toISOString(),
+    rangeEnd: range.end.toISOString(),
     lead,
     sections,
     evidence: evidenceMap(all),

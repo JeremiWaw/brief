@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { rankStories, pickDiverse, watchMatches } from "@/lib/rank";
-import { buildExtractiveRecap, coverageGaps, recapTranslationIds, selectRecapStories, RECAP_LINES } from "@/lib/recap";
+import { buildExtractiveRecap, coverageGaps, eventText, recapTranslationIds, selectRecapStories, weekRange, RECAP_LINES } from "@/lib/recap";
 import { classifyLine, detectSubtopic } from "@/lib/topics";
 import { assembleToday, rankForPeriod } from "@/lib/today";
 import { demoArticles, demoCategories, demoPrefs, DEMO_NOW } from "@/demo/fixtures";
@@ -89,7 +89,7 @@ describe("topics", () => {
 
 describe("extractive recap", () => {
   const ranked = rankStories(demoArticles, opts);
-  it("quotes real headlines, cites real articles, caps lines per category and never pads", () => {
+  it("states events in the publisher's own words, cites real articles, caps lines per category", () => {
     const recap = buildExtractiveRecap({ groups: selectRecapStories(ranked, demoCategories, now, "day"), period: "day", lang: "en", now });
     expect(recap.mode).toBe("extractive");
     const ids = new Set(demoArticles.map((a) => a.id));
@@ -97,11 +97,13 @@ describe("extractive recap", () => {
       expect(sec.lines.length).toBeLessThanOrEqual(RECAP_LINES.day);
       for (const l of sec.lines) {
         expect(l.articleIds.every((id) => ids.has(id))).toBe(true);
-        expect(l.text).toBe(demoArticles.find((a) => a.id === l.articleIds[0])!.title);
+        const a = demoArticles.find((x) => x.id === l.articleIds[0])!;
+        expect(l.text === a.title || a.snippet.startsWith(l.text)).toBe(true); // never invented
+        expect(l.text).toBe(eventText(a));
       }
     }
     const sports = recap.sections.find((s) => s.category === "sports")!;
-    expect(sports.lines.find((l) => l.text.startsWith("Harbor City"))).toMatchObject({ type: "result", subtopic: "nba" });
+    expect(sports.lines.find((l) => l.articleIds[0] === "a24")).toMatchObject({ type: "result", subtopic: "nba" });
   });
   it("follows category display order and skips empty categories", () => {
     const recap = buildExtractiveRecap({ groups: selectRecapStories(ranked, demoCategories, now, "day"), period: "day", lang: "en", now });
@@ -110,11 +112,27 @@ describe("extractive recap", () => {
     expect(idx).toEqual([...idx].sort((a, b) => a - b));
     expect(recap.sections.every((s) => s.lines.length > 0)).toBe(true);
   });
-  it("weekly recap has a lead story and covers the whole week", () => {
+  it("weekly recap is a Monday–Sunday edition with a lead story shown once", () => {
     const week = rankStories(demoArticles, { ...opts, halfLifeHours: 72 });
-    const recap = buildExtractiveRecap({ groups: selectRecapStories(week, demoCategories, now, "week"), period: "week", lang: "en", now });
+    const prev = weekRange(now, "previous"); // DEMO_NOW is a Monday morning: last week ends at Sunday midnight
+    const recap = buildExtractiveRecap({ groups: selectRecapStories(week, demoCategories, now, "week", undefined, prev), period: "week", lang: "en", now, range: prev });
     expect(recap.lead?.text).toBeTruthy();
-    expect(recap.sections.flatMap((s) => s.lines).some((l) => l.articleIds.includes("a21"))).toBe(true); // 30 h old
+    const ids = recap.sections.flatMap((s) => s.lines).flatMap((l) => l.articleIds);
+    expect(ids).toContain("a21"); // Sunday, 30 h before DEMO_NOW
+    expect(ids).not.toContain("a5"); // Monday morning belongs to this week's edition
+    expect(ids).not.toContain(recap.lead!.articleIds[0]);
+  });
+  it("week ranges start on Monday 00:00 Warsaw time, also across the DST change", () => {
+    expect(weekRange(new Date("2026-12-16T10:00:00Z"), "current").start.toISOString()).toBe("2026-12-13T23:00:00.000Z");
+    expect(weekRange(new Date("2026-12-16T10:00:00Z"), "previous")).toEqual({ start: new Date("2026-12-06T23:00:00.000Z"), end: new Date("2026-12-13T23:00:00.000Z") });
+    expect(weekRange(new Date("2026-07-01T10:00:00Z"), "current").start.toISOString()).toBe("2026-06-28T22:00:00.000Z");
+  });
+  it("uses the opening sentence only when it says more than the headline", () => {
+    expect(eventText({ title: "Hawks win", snippet: "A fictional late run sealed it; the Hawks now lead their conference by two games." })).toMatch(/^A fictional late run/);
+    expect(eventText({ title: "Hawks win", snippet: "Read more here." })).toBe("Hawks win");
+    expect(eventText({ title: "Grimes plans an album", snippet: "She says it’s “100% lo fi euphoria” as an apology for the tech horror." })).toBe("Grimes plans an album");
+    expect(eventText({ title: "Shooting in Texas", snippet: "A man was charged with assault after a traffic stop in Texas and a long..." })).toBe("Shooting in Texas");
+    expect(eventText({ title: "Hawks win again tonight at home", snippet: "Hawks win again tonight at home, the club said in a statement." })).toBe("Hawks win again tonight at home");
   });
   it("does not pad when there is little news", () => {
     const one: Article[] = [demoArticles[0]];

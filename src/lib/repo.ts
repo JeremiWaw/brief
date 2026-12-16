@@ -2,7 +2,8 @@ import "server-only";
 import { query, one, json } from "./db";
 import type { Article, Category, Preferences, RankedStory, Recap, RecapPeriod, SourceHealth, WatchItem } from "./types";
 import { cleanSnippet, normalizeForSearch } from "./text";
-import { buildExtractiveRecap, coverageGaps, recapInputHash, RECAP_WINDOW_HOURS, selectRecapStories } from "./recap";
+import { buildExtractiveRecap, coverageGaps, defaultRange, recapInputHash, selectRecapStories, weekRange, type WeekChoice } from "./recap";
+import { warsawDay } from "./format";
 import { generateAiRecap } from "./ai/recap";
 import { aiConfigured } from "./ai/provider";
 import { applyTranslations, getTranslations } from "./ai/translate";
@@ -241,13 +242,15 @@ async function fetchedDays(ownerId: string, since: Date): Promise<Set<string>> {
  */
 export async function getRecap(
   ownerId: string, ranked: RankedStory[], categories: Category[], now: Date,
-  opts: { period: RecapPeriod; lang: Lang; generateAi: boolean },
+  opts: { period: RecapPeriod; lang: Lang; generateAi: boolean; week?: WeekChoice },
 ): Promise<Recap> {
   const { period, lang } = opts;
-  const groups = selectRecapStories(ranked, categories, now, period);
-  const start = new Date(now.getTime() - RECAP_WINDOW_HOURS[period] * 3_600_000);
-  const gaps = period === "week" ? coverageGaps(await fetchedDays(ownerId, start), start, now) : [];
-  const base = buildExtractiveRecap({ groups, period, lang, now, gaps });
+  const range = period === "week" ? weekRange(now, opts.week ?? "current") : defaultRange("day", now);
+  const groups = selectRecapStories(ranked, categories, now, period, undefined, range);
+  const gaps = period === "week" ? coverageGaps(await fetchedDays(ownerId, range.start), range.start, range.end) : [];
+  const base = buildExtractiveRecap({ groups, period, lang, now, gaps, range });
+  // Cache key date: the day for daily recaps, the edition's Monday for weekly ones (so editions never mix).
+  const editionDate = warsawDay(period === "week" ? range.start : now);
   const storyCount = [...groups.values()].reduce((n, l) => n + l.length, 0);
   if (!aiConfigured()) return { ...base, notes: storyCount ? [...base.notes, "noAi"] : base.notes };
   if (storyCount < 3) return base;
@@ -255,11 +258,11 @@ export async function getRecap(
   const hash = recapInputHash(groups, period, lang);
   const cached = await one<{ content: unknown; mode: string }>(
     `select content, mode from daily_briefs
-     where owner_id = $1 and period = $2 and language = $3
+     where owner_id = $1 and period = $2 and language = $3 and brief_date = $7::date
        and ((mode = 'ai' and (input_hash = $4 or created_at > now() - make_interval(mins => $5)))
          or (mode = 'extractive' and input_hash = $4 and created_at > now() - make_interval(mins => $6)))
      order by (mode = 'ai') desc, created_at desc limit 1`,
-    [ownerId, period, lang, hash, AI_REUSE_MINUTES[period], AI_RETRY_MINUTES],
+    [ownerId, period, lang, hash, AI_REUSE_MINUTES[period], AI_RETRY_MINUTES, editionDate],
   );
   if (cached?.mode === "ai") {
     const recap = json<Recap | null>(cached.content, null);
@@ -272,7 +275,7 @@ export async function getRecap(
   await query(
     `insert into daily_briefs(owner_id, brief_date, input_hash, mode, model, content, period, language)
      values ($1, $2::date, $3, $4, $5, $6::jsonb, $7, $8) on conflict (owner_id, input_hash, mode) do nothing`,
-    [ownerId, now.toISOString().slice(0, 10), hash, ai.ok ? "ai" : "extractive", ai.ok ? ai.recap.model : null, JSON.stringify(ai.ok ? ai.recap : base), period, lang],
+    [ownerId, editionDate, hash, ai.ok ? "ai" : "extractive", ai.ok ? ai.recap.model : null, JSON.stringify(ai.ok ? ai.recap : base), period, lang],
   );
   return ai.ok ? ai.recap : { ...base, notes: [...base.notes, "aiFailed"] };
 }

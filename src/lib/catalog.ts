@@ -13,12 +13,11 @@ export const CATEGORIES: CategoryDef[] = [
   { slug: "sports", name: "Sports", namePl: "Sport", cooldownMinutes: 120 },
   { slug: "music", name: "Music", namePl: "Muzyka", cooldownMinutes: 360 },
   { slug: "gaming", name: "Gaming", namePl: "Gry", cooldownMinutes: 360 },
-  { slug: "culture", name: "Culture & Entertainment", namePl: "Kultura i rozrywka", cooldownMinutes: 720 },
   { slug: "health", name: "Health & Fitness", namePl: "Zdrowie i fitness", cooldownMinutes: 1440 },
 ];
 
 /** Bump when SOURCE_CATALOG gains entries; existing owners receive entries with `since` > their stored version once. */
-export const CATALOG_VERSION = 2;
+export const CATALOG_VERSION = 3;
 
 export const WATCHLIST_DISCOVERY_COOLDOWN_MINUTES = 360;
 
@@ -119,8 +118,8 @@ export const SOURCE_CATALOG: CatalogEntry[] = [
   { name: "Lattice Training", category: "health", adapter: "youtube", config: { channelId: "UCMQzIsi7kwz1_xZjqNhz9kw" }, siteUrl: "https://www.youtube.com/@LatticeTraining", language: "en", priority: 3, note: "YouTube channel feed: video metadata only, no transcripts." },
   { name: "Jeff Nippard", category: "health", adapter: "youtube", config: { channelId: "UC68TLK0mAEzUyHx5x5k-S1Q" }, siteUrl: "https://www.youtube.com/@JeffNippard", language: "en", priority: 3, note: "YouTube channel feed: video metadata only, no transcripts." },
 
-  // Culture
-  { name: "Variety", category: "culture", adapter: "rss", config: { url: "https://variety.com/feed/" }, siteUrl: "https://variety.com/", language: "en", priority: 3 },
-  { name: "Deadline", category: "culture", adapter: "rss", config: { url: "https://deadline.com/feed/" }, siteUrl: "https://deadline.com/", language: "en", priority: 3 },
-  { name: "Filmweb", category: "culture", adapter: "rss", config: { url: "https://www.filmweb.pl/feed/news/latest" }, siteUrl: "https://www.filmweb.pl/", language: "pl", priority: 3 },
+  // Former Culture & Entertainment sources: kept under Music but off by default (mostly film/TV)
+  { name: "Variety", category: "music", adapter: "rss", config: { url: "https://variety.com/feed/" }, siteUrl: "https://variety.com/", language: "en", priority: 3, enabled: false },
+  { name: "Deadline", category: "music", adapter: "rss", config: { url: "https://deadline.com/feed/" }, siteUrl: "https://deadline.com/", language: "en", priority: 3, enabled: false },
+  { name: "Filmweb", category: "music", adapter: "rss", config: { url: "https://www.filmweb.pl/feed/news/latest" }, siteUrl: "https://www.filmweb.pl/", language: "pl", priority: 3, enabled: false },
 ];

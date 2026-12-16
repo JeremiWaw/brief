@@ -4,7 +4,8 @@ import { assertSameOrigin, getSession, rateLimit } from "@/lib/auth/session";
 import { query } from "@/lib/db";
 import { aiConfigured } from "@/lib/ai/provider";
 import { translateArticles } from "@/lib/ai/translate";
-import { getCategories, getPreferences, getRecap, getSourceAffinity, listWatchlist, recentArticles } from "@/lib/repo";
+import { getCategories, getPreferences, getRecap, getSourceAffinity, listWatchlist, localize, recentArticles } from "@/lib/repo";
+import { weekRange } from "@/lib/recap";
 import { rankForPeriod } from "@/lib/today";
 import { cleanSnippet } from "@/lib/text";
 
@@ -14,6 +15,7 @@ export const maxDuration = 120;
 
 const body = z.object({
   period: z.enum(["day", "week"]).optional(),
+  week: z.enum(["current", "previous"]).optional(),
   translate: z.array(z.string().uuid()).max(60).optional(),
 });
 
@@ -33,15 +35,18 @@ export async function POST(req: Request) {
 
   if (parsed.data.period) {
     const period = parsed.data.period;
+    const week = parsed.data.week ?? "current";
     const now = new Date();
+    const range = weekRange(now, week);
+    const hours = period === "week" ? Math.ceil((now.getTime() - range.start.getTime()) / 3_600_000) + 1 : 72;
     const [categories, articles, watchlist, affinity] = await Promise.all([
       getCategories(lang),
-      recentArticles(user.id, { hours: period === "week" ? 7 * 24 : 72, limit: period === "week" ? 4000 : 1500, onlyLang: prefs.onlyMyLanguage ? lang : null }),
+      recentArticles(user.id, { hours, limit: period === "week" ? 6000 : 1500, onlyLang: prefs.onlyMyLanguage ? lang : null }),
       listWatchlist(user.id),
       getSourceAffinity(user.id),
     ]);
-    const ranked = rankForPeriod(articles, prefs, watchlist, now, affinity, period);
-    const recap = await getRecap(user.id, ranked, categories, now, { period, lang, generateAi: true });
+    const ranked = await localize(user.id, rankForPeriod(articles, prefs, watchlist, period === "week" ? range.end : now, affinity, period), lang);
+    const recap = await getRecap(user.id, ranked, categories, now, { period, lang, generateAi: true, week });
     changed = recap.mode !== "extractive";
   }
 

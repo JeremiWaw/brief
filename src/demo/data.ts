@@ -1,4 +1,4 @@
-import { buildExtractiveRecap, selectRecapStories } from "@/lib/recap";
+import { buildExtractiveRecap, defaultRange, selectRecapStories, weekRange, type WeekChoice } from "@/lib/recap";
 import { rankStories, watchMatches, articleText } from "@/lib/rank";
 import { assembleToday, rankForPeriod } from "@/lib/today";
 import { normalizeForSearch } from "@/lib/text";
@@ -9,9 +9,10 @@ import { DEMO_NOW, demoArticles, demoCategories, demoPrefs, demoWatchlist } from
 const now = new Date(DEMO_NOW);
 
 /** Same extractive recap the private app shows without AI, over the fictional fixtures. */
-export function demoRecap(period: RecapPeriod) {
-  const ranked = rankForPeriod(demoArticles, demoPrefs, demoWatchlist, now, {}, period);
-  const recap = buildExtractiveRecap({ groups: selectRecapStories(ranked, demoCategories, now, period), period, lang: "en", now });
+export function demoRecap(period: RecapPeriod, week: WeekChoice = "current") {
+  const range = period === "week" ? weekRange(now, week) : defaultRange("day", now);
+  const ranked = rankForPeriod(demoArticles, demoPrefs, demoWatchlist, range.end, {}, period);
+  const recap = buildExtractiveRecap({ groups: selectRecapStories(ranked, demoCategories, now, period, undefined, range), period, lang: "en", now, range });
   recap.notes = [...recap.notes, "demo"];
   return recap;
 }

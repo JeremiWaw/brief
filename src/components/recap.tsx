@@ -3,7 +3,7 @@ import { Sparkles, ScrollText, Info, ChevronRight } from "lucide-react";
 import type { Category, Recap } from "@/lib/types";
 import { tr, type Lang } from "@/lib/i18n";
 import { shortDate } from "@/lib/format";
-import { defaultType, recapTypes, subtopicLabel, typeLabel } from "@/lib/topics";
+import { defaultType, recapTypes, STANDINGS_LINKS, subtopicLabel, typeLabel } from "@/lib/topics";
 import { AiLoader } from "./ai-loader";
 
 /**
@@ -11,8 +11,10 @@ import { AiLoader } from "./ai-loader";
  * grouped by category. Used on Today (daily) and on /recap (daily or weekly).
  */
 export function RecapCard({
-  recap, categories, lang, base, aiLoad, moreHref, headingLevel = 2, title, compact = false,
+  recap, categories, lang, base, aiLoad, moreHref, headingLevel = 2, title, compact = false, week,
 }: {
+  /** Weekly edition shown (passed through to background AI generation). */
+  week?: "current" | "previous";
   /** Today on phones: only each category's top line, so Top Stories stay within reach; the rest is on /recap. */
   compact?: boolean;
   recap: Recap;
@@ -41,7 +43,7 @@ export function RecapCard({
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <H id={`recap-${recap.period}`} className="headline text-[1.6rem]">{title ?? (recap.period === "day" ? t.daily : t.weekly)}</H>
           <span className="text-xs text-ink-3">
-            {recap.period === "week" ? `${t.range(shortDate(recap.rangeStart, lang), shortDate(recap.rangeEnd, lang))} · ` : ""}
+            {recap.period === "week" ? `${t.range(shortDate(recap.rangeStart, lang), shortDate(new Date(Date.parse(recap.rangeEnd) - 60_000).toISOString(), lang))} · ` : ""}
             {!empty ? t.minutes(recap.readingMinutes) : null}
           </span>
         </div>
@@ -61,7 +63,7 @@ export function RecapCard({
         </div>
       </div>
       {aiLoad && (recap.aiPending || aiLoad.translate.length) ? (
-        <AiLoader period={recap.aiPending ? recap.period : undefined} translate={aiLoad.translate} label={recap.aiPending ? t.preparing : undefined} />
+        <AiLoader period={recap.aiPending ? recap.period : undefined} week={week} translate={aiLoad.translate} label={recap.aiPending ? t.preparing : undefined} />
       ) : null}
 
       {empty ? <p className="mt-3 text-ink-2">{t.empty}</p> : null}
@@ -104,6 +106,17 @@ export function RecapCard({
                   );
                 })}
               </ul>
+              {sec.category === "sports" ? (
+                <p className={`mt-1 text-[0.74rem] text-ink-3 ${compact ? "max-md:hidden" : ""}`}>
+                  {t.standings}:{" "}
+                  {STANDINGS_LINKS.map((l, i) => (
+                    <span key={l.url}>
+                      {i > 0 ? " · " : ""}
+                      <a href={l.url} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer" className="underline decoration-rule underline-offset-2 hover:text-ink">{l.label}</a>
+                    </span>
+                  ))}
+                </p>
+              ) : null}
             </div>
           ))}
         </div>

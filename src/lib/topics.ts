@@ -138,3 +138,15 @@ export function classifyLine(a: Pick<Article, "category" | "title" | "snippet">)
   const norm = normalizeForSearch(`${a.title} ${a.snippet}`);
   return list.find((t) => t.match(raw, norm))?.key ?? defaultType(a.category);
 }
+
+/**
+ * Brief has no sports data API (no free, lawful source verified), so standings are linked, not scraped.
+ * Official pages, checked 2026-12-16 (UFC rejects automated requests but is a normal public page).
+ */
+export const STANDINGS_LINKS: { label: string; url: string }[] = [
+  { label: "NBA", url: "https://www.nba.com/standings" },
+  { label: "NHL", url: "https://www.nhl.com/standings" },
+  { label: "Premier League", url: "https://www.premierleague.com/tables" },
+  { label: "Ekstraklasa", url: "https://ekstraklasa.org/tabela" },
+  { label: "UFC", url: "https://www.ufc.com/rankings" },
+];

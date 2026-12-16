@@ -75,6 +75,15 @@ headlines stay in their language with a badge; a few feeds labelled English cont
 badged “EN”; standings/live scores exist only where headlines state them (no sports data API). Local DB backup before migration:
 `.data/pglite-backup-2026-12-16-pre-0002`.
 
+## Revision 2 (2026-12-16, owner decisions)
+- Recap lines describe events: the AI prompt asks for one-sentence summaries combining all outlets' coverage (other outlets' headlines are
+  passed in); without AI, the publisher's opening sentence is used when it stands on its own, else the headline (`eventText`).
+- Weekly recap = fixed Monday–Sunday editions (Europe/Warsaw): tabs Day / This week / Last week; editions cached separately.
+- Sports: official standings links (NBA, NHL, Premier League, Ekstraklasa, UFC) under the Sports recap; scores only when stated.
+- Culture & Entertainment folded into Music (migration 0004): Variety, Deadline, Filmweb moved there, switched off.
+- Decided: priority topics merged into Watchlist (done). Open: foreign-language display/translation; Polish AI quality (fallback: English).
+- GitHub: private repo JeremiWaw/brief, `main` pushed 2026-12-16. Vercel import in progress by the owner.
+
 ## Pre-deployment security review of sign-in (2026-12-16)
 Reviewed `src/lib/auth/*`, `src/proxy.ts`, login actions, all server actions and API routes.
 - OK as built: single owner allowlist from env (no sign-up surface); generic error for wrong email or password; hash always computed

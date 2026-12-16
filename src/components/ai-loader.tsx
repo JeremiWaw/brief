@@ -7,18 +7,19 @@ import { useRouter } from "next/navigation";
  * Asks the server to generate the AI recap and/or translate the given stories after the page rendered from cache,
  * then re-renders if anything new was produced. Runs once per mount; the server enforces budgets and caching.
  */
-export function AiLoader({ period, translate, label }: { period?: "day" | "week"; translate?: string[]; label?: string }) {
+export function AiLoader({ period, week, translate, label }: { period?: "day" | "week"; week?: "current" | "previous"; translate?: string[]; label?: string }) {
   const router = useRouter();
   const started = useRef(false);
-  const key = `${period ?? ""}|${(translate ?? []).join(",")}`;
+  const key = `${period ?? ""}${period === "week" && week === "previous" ? ":previous" : ""}|${(translate ?? []).join(",")}`;
   useEffect(() => {
     if (started.current || key === "|") return;
     started.current = true;
-    const [p, ids] = key.split("|");
+    const [pw, ids] = key.split("|");
+    const [p, w] = pw.split(":");
     fetch("/api/ai", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ period: p || undefined, translate: ids ? ids.split(",") : undefined }),
+      body: JSON.stringify({ period: p || undefined, week: w || undefined, translate: ids ? ids.split(",") : undefined }),
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((res: { changed?: boolean } | null) => {
