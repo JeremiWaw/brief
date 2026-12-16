@@ -73,6 +73,10 @@ function getSql(): Sql {
       idle_timeout: 5,
       max_lifetime: 60,
       connect_timeout: 10,
+      // On each new connection postgres.js normally queries pg_type for array types, and that query can go out together
+      // with the first real one (pipelined), which the transaction pooler mishandles. Brief's queries cast arrays
+      // explicitly ($1::text[], $2::uuid[]), so the lookup isn't needed.
+      fetch_types: false,
       ssl: local || /sslmode=disable/.test(url) ? false : "require",
       onnotice: () => {},
     });

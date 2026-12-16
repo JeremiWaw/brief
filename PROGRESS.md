@@ -92,7 +92,8 @@ badged “EN”; standings/live scores exist only where headlines state them (no
   Brief now refuses 6543 with a clear error, every query has a 20 s ceiling, login shows a database-failure category.
 - Incident 1b: with the session pooler, pages failed with `EMAXCONNSESSION` (15 clients max on the free plan; paused serverless
   instances keep connections open). Final setup: transaction pooler (6543) again, with Brief capping in-flight statements at
-  the pool size (never pipelining), 5 s idle close and 60 s connection lifetime. Tests: `tests/db-config.test.ts`.
+  the pool size (never pipelining), no pg_type lookup on connect (`fetch_types: false`, it was pipelined with the first
+  query), 5 s idle close and 60 s connection lifetime. Tests: `tests/db-config.test.ts`.
 - Incident 2: AI recap never appeared. Causes found against the real Groq API: gpt-oss reasoning consumed the output budget
   (`json_validate_failed`) → `reasoning_effort: "low"` and larger budgets; occasional malformed structured output → one retry;
   strict output limits rejected usable answers → lenient parsing + clipping; refs formatted as "A1, A2" → tolerant parsing;
