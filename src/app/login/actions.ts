@@ -44,7 +44,7 @@ function dbErrorKind(e: unknown): string {
   const code = err?.code ?? "";
   const msg = err?.message ?? "";
   if (code === "TIMEOUT" || code === "QUERY_TIMEOUT") return "connected but no answer within 20 s";
-  if (/transaction pooler/.test(msg)) return "transaction pooler port 6543 — use Session pooler port 5432";
+  if (/EMAXCONNSESSION|max clients reached/i.test(msg)) return "too many connections — use the transaction pooler, port 6543";
   if (code === "CONNECT_TIMEOUT" || code === "ETIMEDOUT") return "connection timeout";
   if (code === "ENOTFOUND" || code === "EAI_AGAIN") return "host not found";
   if (code === "ECONNREFUSED") return "connection refused";

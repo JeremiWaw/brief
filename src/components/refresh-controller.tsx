@@ -104,8 +104,9 @@ export function RefreshController({ lastRefresh, lang, autoOnOpen = true }: { la
 
   return (
     <div className="relative flex items-center gap-2 text-sm">
-      <span className="text-ink-3 hidden sm:inline" aria-live="polite">{label}</span>
-      <span className="sr-only sm:hidden" aria-live="polite">{label}</span>
+      {/* "N min ago" can tick over between server render and hydration. */}
+      <span className="text-ink-3 hidden sm:inline" aria-live="polite" suppressHydrationWarning>{label}</span>
+      <span className="sr-only sm:hidden" aria-live="polite" suppressHydrationWarning>{label}</span>
       {failed.length > 0 ? (
         <button
           type="button"
