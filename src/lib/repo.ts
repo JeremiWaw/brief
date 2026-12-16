@@ -232,3 +232,34 @@ async function storeBrief(ownerId: string, hash: string, mode: string, brief: Da
     [ownerId, now.toISOString().slice(0, 10), hash, mode, brief.model, JSON.stringify(brief)],
   );
 }
+
+function pgRegexEscape(s: string) {
+  return s.replace(/[\\.^$|?*+()[\]{}]/g, "\\$&");
+}
+
+function termsPattern(terms: string[]): string | null {
+  const norm = terms.map((t) => normalizeForSearch(t)).filter((t) => t.length >= 2);
+  if (!norm.length) return null;
+  return `(^|[^[:alnum:]])(${norm.map(pgRegexEscape).join("|")})([^[:alnum:]]|$)`;
+}
+
+/** Watchlist matches across all stored articles (30-day retention), word-boundary and diacritic-insensitive. */
+export async function watchlistMatches(ownerId: string, item: WatchItem, limit = 30): Promise<{ articles: Article[]; total: number }> {
+  const inc = termsPattern(item.terms);
+  if (!inc) return { articles: [], total: 0 };
+  const exc = termsPattern(item.exclusions);
+  const params: unknown[] = [ownerId, inc];
+  let where = `a.owner_id = $1 and a.search_text ~ $2`;
+  if (exc) {
+    params.push(exc);
+    where += ` and a.search_text !~ $3`;
+  }
+  const total = await one<{ n: number }>(`select count(distinct a.story_key)::int n from articles a where ${where}`, params);
+  params.push(limit);
+  const rows = await query<ArticleRow>(`select ${ARTICLE_COLS} ${ARTICLE_FROM} where ${where} order by a.sort_at desc limit $${params.length}`, params);
+  return { articles: rows.map(toArticle), total: total?.n ?? 0 };
+}
+
+export async function storedArticleCount(ownerId: string): Promise<number> {
+  return (await one<{ n: number }>(`select count(*)::int n from articles where owner_id = $1`, [ownerId]))?.n ?? 0;
+}
