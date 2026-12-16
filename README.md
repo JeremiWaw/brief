@@ -72,6 +72,7 @@ and requires prepared statements to be off (Brief sets `prepare: false`).
    - `BRIEF_OWNER_EMAIL` – your email
    - `BRIEF_OWNER_PASSWORD_HASH` – output of `npm run hash-password`
    - optional `GROQ_API_KEY`, `GROQ_MODEL` (default `openai/gpt-oss-20b`), `AI_DAILY_REQUEST_LIMIT` (default 80), `AI_DAILY_TOKEN_LIMIT` (default 150000)
+   Region: `vercel.json` runs functions in Dublin (`dub1`); create the Supabase project in **West EU (Ireland)** to match, or change both together.
 3. Deploy, open `https://<project>.vercel.app`, sign in. The schema is created on first request.
    Do **not** enable paid add-ons or Pro trials; Brief needs none.
 
