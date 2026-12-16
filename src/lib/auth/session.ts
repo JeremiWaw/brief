@@ -6,7 +6,8 @@ import { one, query } from "../db";
 import { sha256, timingSafeEqualStr, verifyPassword } from "./password";
 import { seedOwner } from "../seed";
 
-export const SESSION_COOKIE = "brief_session";
+export { SESSION_COOKIE } from "./cookie";
+import { SESSION_COOKIE } from "./cookie";
 const SESSION_DAYS = 30;
 
 export type SessionUser = { id: string; email: string };
@@ -18,9 +19,15 @@ function ownerConfig() {
   return { email, hash };
 }
 
+/** On Vercel both headers are set by the platform from the connecting client (not trusted from the request). */
 export async function clientIp(): Promise<string> {
   const h = await headers();
-  return (h.get("x-forwarded-for")?.split(",")[0] ?? h.get("x-real-ip") ?? "local").trim().slice(0, 64);
+  return (h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0] ?? "local").trim().slice(0, 64);
+}
+
+/** Fingerprint of the configured owner credentials; sessions only count while it matches (password change = sign-out everywhere). */
+function credentialFingerprint(cfg: { email: string; hash: string }): string {
+  return sha256(`${cfg.email}\n${cfg.hash}`).slice(0, 32);
 }
 
 /** Fixed-window limiter stored in Postgres. Returns false when limit exceeded. */
@@ -64,8 +71,8 @@ export async function login(emailRaw: string, password: string): Promise<LoginRe
   const token = crypto.randomBytes(32).toString("base64url");
   const ua = (await headers()).get("user-agent")?.slice(0, 200) ?? null;
   await query(
-    `insert into sessions(token_hash, user_id, expires_at, user_agent) values ($1, $2, now() + make_interval(days => $3), $4)`,
-    [sha256(token), user.id, SESSION_DAYS, ua],
+    `insert into sessions(token_hash, user_id, expires_at, user_agent, credential_fp) values ($1, $2, now() + make_interval(days => $3), $4, $5)`,
+    [sha256(token), user.id, SESSION_DAYS, ua, credentialFingerprint(cfg)],
   );
   await query(`delete from rate_limits where key = $1`, [`login:ip:${ip}`]);
   const jar = await cookies();
@@ -83,14 +90,15 @@ export async function getSession(): Promise<SessionUser | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token || token.length > 100) return null;
   const cfg = ownerConfig();
+  if (!cfg) return null;
   const row = await one<SessionUser>(
     `select u.id, u.email from sessions s join users u on u.id = s.user_id
-     where s.token_hash = $1 and s.expires_at > now()`,
-    [sha256(token)],
+     where s.token_hash = $1 and s.expires_at > now() and s.credential_fp = $2`,
+    [sha256(token), credentialFingerprint(cfg)],
   );
   // Server-side allowlist: a session only counts while its user is still the configured owner.
-  if (!row || !cfg || row.email !== cfg.email) return null;
-  return row;
+  if (!row || row.email !== cfg.email) return null;
+  return { id: row.id, email: row.email };
 }
 
 export async function requireUser(): Promise<SessionUser> {

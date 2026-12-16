@@ -26,6 +26,14 @@ check((await page.inputValue("#email")) === process.env.OWNER_EMAIL, "email pres
 await page.fill("#password", process.env.OWNER_PASSWORD);
 await Promise.all([page.waitForURL(base + "/"), page.click("button[type=submit]")]);
 check(true, "login succeeded");
+// The owner may use either language: remember it, run the checks in Polish, restore it at the end.
+await page.goto(base + "/settings");
+const ownerLang = (await page.getAttribute("button[role=radio][aria-checked=true][lang]", "lang")) ?? "pl";
+if (ownerLang !== "pl") {
+  await page.click("button[role=radio]:has-text('Polski')");
+  await page.waitForSelector("h1:has-text('Ustawienia')", { timeout: 15000 });
+}
+await page.goto(base + "/");
 // Let the on-open refresh finish so new sources are fetched.
 await page.waitForFunction(() => !document.body.innerText.includes("Sprawdzam źródła"), null, { timeout: 120_000 }).catch(() => {});
 await page.reload();
@@ -114,13 +122,19 @@ for (const p of ["/", "/recap", "/recap?period=week", "/categories", "/watchlist
   await mp.screenshot({ path: `${out}/m${p.replace(/[^a-z0-9]+/gi, "_")}.png`, fullPage: p === "/" });
 }
 
-// Cleanup: remove the test watch
+// Cleanup: remove the test watch, restore the owner's language
 await page.goto(base + "/watchlist");
 await page.click(`section:has(h2:has-text('${WATCH}')) summary`);
 await page.click(`button:has-text('Usuń „${WATCH}”')`);
 await page.waitForTimeout(1500);
 await page.reload();
 check((await page.locator(`h2:has-text('${WATCH}')`).count()) === 0, "test watch removed");
+if (ownerLang !== "pl") {
+  await page.goto(base + "/settings");
+  await page.click("button[role=radio]:has-text('English')");
+  await page.waitForSelector("h1:has-text('Settings')", { timeout: 15000 });
+}
+check(true, `owner language restored (${ownerLang})`);
 
 await browser.close();
 console.log(errors.length ? "CONSOLE ERRORS:\n" + [...new Set(errors)].join("\n") : "no console errors");

@@ -58,5 +58,14 @@ describe("password hashing", () => {
     expect(verifyPassword("correct horse battery staple", h)).toBe(true);
     expect(verifyPassword("wrong", h)).toBe(false);
     expect(verifyPassword("x", "garbage")).toBe(false);
+    expect(h.startsWith("scrypt:131072:8:1:")).toBe(true);
+  });
+  it("still verifies hashes made with the previous work factor and rejects absurd parameters", async () => {
+    const crypto = await import("node:crypto");
+    const salt = crypto.randomBytes(16);
+    const old = `scrypt:16384:8:1:${salt.toString("base64url")}:${crypto.scryptSync("pw-old-format-123", salt, 32, { N: 16384, r: 8, p: 1 }).toString("base64url")}`;
+    expect(verifyPassword("pw-old-format-123", old)).toBe(true);
+    expect(verifyPassword("pw-old-format-123", old.replace("scrypt:16384", "scrypt:1073741824"))).toBe(false);
+    expect(verifyPassword("pw-old-format-123", old.replace("scrypt:16384", "scrypt:1024"))).toBe(false);
   });
 });

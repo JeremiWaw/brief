@@ -10,7 +10,7 @@ import { LANG_COOKIE, tr } from "@/lib/i18n";
 export async function loginAction(_prev: { error: string; email?: string } | null, form: FormData): Promise<{ error: string; email?: string } | null> {
   const t = tr(await currentLang()).login;
   const email = String(form.get("email") ?? "").slice(0, 200);
-  const password = String(form.get("password") ?? "").slice(0, 200);
+  const password = String(form.get("password") ?? "").slice(0, 1024);
   if (!email || !password) return { error: t.errMissing, email };
   const res = await login(email, password);
   if (!res.ok) {

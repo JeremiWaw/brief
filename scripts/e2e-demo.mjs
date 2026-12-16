@@ -32,7 +32,7 @@ for (const p of ["/", "/feed", "/settings", "/article/00000000-0000-0000-0000-00
 for (const p of ["/api/refresh", "/api/ai"]) {
   const r = await fetch(base + p, { method: "POST", headers: { "content-type": "application/json", origin: base }, body: '{"trigger":"manual"}' });
   check(r.status === 401, `anon POST ${p} → 401`);
-  const r2 = await fetch(base + p, { method: "POST", headers: { cookie: "brief_session=forged-token-value", origin: base, "content-type": "application/json" }, body: '{"trigger":"manual"}' });
+  const r2 = await fetch(base + p, { method: "POST", headers: { cookie: `${base.startsWith("https") ? "__Host-" : ""}brief_session=forged-token-value`, origin: base, "content-type": "application/json" }, body: '{"trigger":"manual"}' });
   check(r2.status === 401, `forged session POST ${p} → 401`);
 }
 await browser.close();

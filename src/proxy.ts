@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { SESSION_COOKIE } from "@/lib/auth/cookie";
 
 /** Optimistic check only: real authorization happens server-side in every page, action and route handler. */
 export function proxy(req: NextRequest) {
-  const hasSession = req.cookies.has("brief_session");
+  const hasSession = req.cookies.has(SESSION_COOKIE);
   if (!hasSession) {
     if (req.nextUrl.pathname.startsWith("/api/")) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const url = req.nextUrl.clone();

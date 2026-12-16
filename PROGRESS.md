@@ -75,6 +75,19 @@ headlines stay in their language with a badge; a few feeds labelled English cont
 badged “EN”; standings/live scores exist only where headlines state them (no sports data API). Local DB backup before migration:
 `.data/pglite-backup-2026-12-16-pre-0002`.
 
+## Pre-deployment security review of sign-in (2026-12-16)
+Reviewed `src/lib/auth/*`, `src/proxy.ts`, login actions, all server actions and API routes.
+- OK as built: single owner allowlist from env (no sign-up surface); generic error for wrong email or password; hash always computed
+  (uniform timing); 256-bit random session tokens, only SHA-256 stored; HttpOnly + SameSite=Lax + Secure cookie; every page, server
+  action (14/14 checked) and API route re-checks the session; API POSTs require same Origin; server actions are Origin-checked by Next;
+  no open redirect; login rate limits (8/IP, 30 global per 15 min); git history contains no secrets (placeholders only).
+- Fixed: scrypt work factor raised to N=2^17 (OWASP), old hashes still verify, absurd parameters rejected; sessions are bound to a
+  fingerprint of the owner email + hash, so changing the password (env) signs out every device (migration 0003 revokes old sessions);
+  production cookie uses the `__Host-` prefix; HSTS header; client IP taken from `x-real-ip` (set by Vercel); passphrases up to 1024
+  chars; `npm run hash-password` prompts without echo so the passphrase stays out of shell history. Tests: `tests/auth.test.ts`.
+- Accepted risk: the global login limit means someone hammering the sign-in page can block *new* sign-ins for 15 minutes; existing
+  sessions (30 days) keep working. No password reset by design (replace the env hash).
+
 ## Blockers / required credentials (owner action)
 1. **Supabase**: create a free project; provide the *transaction pooler* connection string (port 6543) as `DATABASE_URL` in Vercel.
 2. **Vercel**: create a Hobby project from this repo (requires pushing to a GitHub repo you own, or `npx vercel` CLI login) and set
