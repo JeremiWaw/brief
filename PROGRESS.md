@@ -1,0 +1,73 @@
+# Brief — progress log
+
+Last updated: **2026-12-16** (deadline 2026-12-18). This file plus TASKS.md is enough for a new session to resume.
+
+## Current state (one paragraph)
+The app is feature-complete for all P0 requirements and several P1s, and verified locally end to end against real feeds, on both the
+dev server and a production build (`next build` + `next start`). It is **not deployed yet**: deployment needs the owner to create a
+free Supabase project and a free Vercel project (credentials below). No paid service is used or required.
+
+## Environment notes (this machine)
+- Node.js was not installed; Node **24.24.0 LTS** was installed user-locally at `~/.local/node` (checksum verified). Use
+  `export PATH=~/.local/node/bin:$PATH`.
+- No Docker/Postgres: local DB is PGlite served over the Postgres wire protocol (`npm run db:local`, port 54329, data in `.data/pglite`).
+  It is single-connection; stop the dev server before connecting other clients to the same DB.
+- Playwright Chromium (headless shell) installed in `~/.cache/ms-playwright` for browser tests/screenshots.
+- `.env.local` (gitignored) contains a **local-only** owner hash for `m.simbierowicz@gmail.com`; the matching local password is in
+  `.data/local-dev-password.txt` (gitignored, mode 600). Generate a new hash for production — do not reuse the local one.
+- Kill servers with bracket patterns (`pkill -f "[n]ext start"`) so `pkill -f` doesn't match its own shell.
+
+## Completed work (verified)
+| Area | What | Evidence |
+|---|---|---|
+| Ingestion | SSRF-safe fetcher (connect-time DNS/IP validation, redirect re-validation, 3 MB / 12 s caps, http(s) only), RSS/Atom parser with sanitization, entity-declaration refusal, canonical URLs, guid+URL dedup, near-title clustering | `tests/security.test.ts`, `tests/text.test.ts`; live smoke: 774 articles from 29 feeds |
+| Refresh | On-open + manual refresh, per-category cooldowns (user-configurable, min 15 min), manual floor 15 min, exponential backoff, atomic per-source leases, ≤8 sources/step, client loops until done, partial failures isolated, conditional GET (ETag/Last-Modified), 30-day retention during refresh | `tests/policy.test.ts`, `tests/db.test.ts` (lease race, cleanup); `scripts/smoke-partial.ts` live run (404 + metadata-IP source fail alone, 3 healthy sources +63 articles, second manual refresh blocked by cooldown) |
+| Sources | 38-entry catalog: 29 working (26 official + 3 labeled Google News discovery), 6 unsupported shown as such, 3 need config | SOURCE_STATUS.md, `npm run validate-sources` |
+| Add source | URL autodiscovery (feed URL, `<link rel=alternate>`, YouTube channel pages, GitHub `owner/repo`, Steam app URLs), validated before saving | adapters verified live (YouTube, GitHub releases, Steam app 730) |
+| Auth | Single-owner allowlist via env, scrypt hash (no `$`), DB sessions (hashed tokens, HttpOnly, SameSite=Lax, Secure in prod), login rate limits (8/IP, 30 global per 15 min), same-origin check on API POSTs, every page/action/route re-checks session | e2e: wrong password rejected, anon redirects, anon/forged-cookie API → 401 |
+| DB | SQL migration, auto-applied under advisory lock; RLS enabled with no policies + revoked grants for Supabase `anon`/`authenticated`; all queries owner-scoped | `tests/db.test.ts` (roles denied, RLS hides rows even with a grant, cross-owner denial) |
+| Today | Greeting/date, last refresh, since-last-visit (session snapshot, 30-min inactivity rule), Daily Brief, Top Stories (diverse, lead with image), Watchlist, category sections | screenshots desktop + 375 px |
+| Daily Brief | Extractive digest (publisher headline + first sentence, citations, reading time, no padding), cached by content hash; AI mode generated asynchronously after render, validated citations, fallback on any failure | `tests/rank-brief.test.ts`, `tests/ai.test.ts` (stubbed provider) |
+| Feed/Search | Unified + category feeds, source filter, date/relevance sort, grid/list persisted, “older stories” paging; search over stored articles with category/source filters | e2e |
+| Watchlist | CRUD, kinds, terms/exclusions, word-boundary diacritic-insensitive SQL regex over 30 days; optional Google News discovery source per item | e2e + `tests/db.test.ts` |
+| Personalization | Category interest (hide/normal/more), priority topics, feedback buttons, adaptive per-source affinity from feedback (bounded) | `tests/rank-brief.test.ts` |
+| AI | Groq provider (`openai/gpt-oss-20b` default), strict json_schema, per-day request/token caps in DB, article summary + “why it matters” in article language (snippet-only, labeled), no paid fallback | `tests/ai.test.ts` (citation filtering, fallback, budget) — **not tested against the real API (no key)** |
+| UI | Editorial design (Newsreader + Inter, restrained red), light/dark/system synced across devices, sidebar/bottom nav, skip link, focus rings, reduced motion, no layout shift for images, typographic fallback tiles | Playwright: no horizontal overflow at 375 px on all pages; zero console errors on prod build |
+| Demo | `/demo` static fictional fixtures pinned to a fictional edition date (2 Mar 2026), banner on every page, read-only settings, no DB/auth/AI imports | `scripts/e2e-demo.mjs`: 0 API calls, works logged out |
+| Security headers | CSP (self + https images), X-Frame-Options DENY, nosniff, referrer policy, permissions policy, no `x-powered-by` | `curl -I` on prod build |
+
+## Test results (latest run, 2026-12-16)
+- `npm run lint` — clean. `npm run typecheck` — clean. `npm test` — **66/66 passed** (6 files).
+- `next build` — success (demo prerendered static; private routes dynamic).
+- `scripts/e2e-private.mjs` on production server — 17/17 PASS on two consecutive runs, no console errors.
+- `scripts/e2e-demo.mjs` on production server — 51/51 PASS (7 pages × desktop + mobile, 0 private API calls, anon/forged session denied).
+- Live smoke: `scripts/smoke-refresh.ts` and `scripts/smoke-partial.ts` (see above).
+
+## Technical decisions
+1. **Postgres via `postgres` driver everywhere** (Supabase in prod, PGlite locally) instead of supabase-js — single code path,
+   fully testable offline. Supabase pooler requires `prepare: false` (set).
+2. **Own single-owner auth instead of Supabase Auth** — no sign-up surface at all; allowlist enforced server-side on every request.
+   Deviation from the *proposed* stack in ARCHITECTURE.md, consistent with "disable public signup or enforce allowlist".
+3. **RLS deny-all** for API roles (server is the only DB client) rather than per-user policies keyed to Supabase JWTs.
+4. **No Cache Components** (`cacheComponents: false`): the app is entirely per-user and dynamic.
+5. **No shadcn/ui CLI**: a small set of hand-written Tailwind components keeps the bundle lean; Lucide icons used.
+6. **Hot-linked https images, no proxy** (CSP allows `https:` images, `referrerpolicy=no-referrer`), typographic fallback.
+7. **Groq default model `openai/gpt-oss-20b`**: Llama models are now listed as Enterprise/contact-sales on Groq; gpt-oss-20b shows
+   free limits 10 RPM / 100 RPD / 8K TPM / 200K TPD (checked 2026-12-16). Requests kept < 7.5K tokens.
+8. **Times displayed in Europe/Warsaw**; mixed-language digest in English (provisional, per SPEC).
+9. **Manual refresh floor 15 min per source**; on-open uses configured cooldown. Backoff 15·2^(n−1) min, capped 24 h (manual capped 1 h).
+
+## Blockers / required credentials (owner action)
+1. **Supabase**: create a free project; provide the *transaction pooler* connection string (port 6543) as `DATABASE_URL` in Vercel.
+2. **Vercel**: create a Hobby project from this repo (requires pushing to a GitHub repo you own, or `npx vercel` CLI login) and set
+   `DATABASE_URL`, `BRIEF_OWNER_EMAIL`, `BRIEF_OWNER_PASSWORD_HASH` (generate with `npm run hash-password`).
+3. **Optional Groq API key** (free tier) as `GROQ_API_KEY` to enable AI digest/summaries. Without it the app is fully usable.
+No push to a remote has been made (not authorized).
+
+## Remaining tasks / exact next steps
+1. Owner provides credentials → deploy → run `BASE_URL=https://<app>.vercel.app OWNER_EMAIL=… OWNER_PASSWORD=… node scripts/e2e-private.mjs out/`
+   and `node scripts/e2e-demo.mjs out/` against production; sign in from a phone to confirm cross-device sync.
+2. With a Groq key: open Today once (AI brief generates in the background), open an article → *Summarize*; check Settings → AI usage.
+3. Optional polish (P1, not started): focus/reader mode (reader only where lawful), AI auto-categorization.
+4. Deferred (P2 / unvalidated access): Reddit, Facebook, X, newsletter ingestion, website monitoring, multi-source synthesis,
+   change detection, translation.

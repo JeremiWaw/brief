@@ -1,6 +1,6 @@
 import { FeedView } from "@/components/feed-view";
 import { requireUser } from "@/lib/auth/session";
-import { feedArticles, getCategories, getPreferences, listSources, listWatchlist } from "@/lib/repo";
+import { feedArticles, getCategories, getPreferences, getSourceAffinity, listSources, listWatchlist } from "@/lib/repo";
 import { rankStories } from "@/lib/rank";
 import { setViewMode } from "../actions";
 
@@ -12,7 +12,9 @@ export default async function FeedPage({ searchParams }: PageProps<"/feed">) {
   const user = await requireUser();
   const sp = await searchParams;
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
-  const [categories, prefs, sources, watchlist] = await Promise.all([getCategories(), getPreferences(user.id), listSources(user.id), listWatchlist(user.id)]);
+  const [categories, prefs, sources, watchlist, sourceAffinity] = await Promise.all([
+    getCategories(), getPreferences(user.id), listSources(user.id), listWatchlist(user.id), getSourceAffinity(user.id),
+  ]);
   const category = categories.find((c) => c.slug === str("category"))?.slug;
   const sourceId = sources.find((s) => s.id === str("source"))?.id;
   const sort = str("sort") === "relevance" ? "relevance" : "date";
@@ -23,7 +25,7 @@ export default async function FeedPage({ searchParams }: PageProps<"/feed">) {
   const now = new Date();
   // Explicit category/source filters show everything there, even if the category is muted on Today.
   const interest = category || sourceId ? {} : prefs.categoryInterest;
-  let stories = rankStories(articles, { now, categoryInterest: interest, priorityTopics: prefs.priorityTopics, watchlist });
+  let stories = rankStories(articles, { now, categoryInterest: interest, priorityTopics: prefs.priorityTopics, watchlist, sourceAffinity });
   if (sort === "date") stories = stories.sort((a, b) => Date.parse(b.sortAt) - Date.parse(a.sortAt));
 
   const oldest = articles.at(-1)?.sortAt;

@@ -62,7 +62,7 @@ export async function touchVisit(ownerId: string): Promise<Preferences> {
   const r = await one<PrefRow>(
     `update user_preferences set
        visit_baseline_at = case when last_seen_at is null or last_seen_at < now() - interval '30 minutes'
-                                then coalesce(last_seen_at, now() - interval '24 hours') else visit_baseline_at end,
+                                then last_seen_at else visit_baseline_at end, -- null on a first visit: nothing to compare against
        last_seen_at = now()
      where owner_id = $1 returning *`,
     [ownerId],
@@ -262,4 +262,17 @@ export async function watchlistMatches(ownerId: string, item: WatchItem, limit =
 
 export async function storedArticleCount(ownerId: string): Promise<number> {
   return (await one<{ n: number }>(`select count(*)::int n from articles where owner_id = $1`, [ownerId]))?.n ?? 0;
+}
+
+/**
+ * Adaptive weighting from "more/less like this" feedback over the last 30 days, aggregated per source and bounded to [-1, 1]
+ * (tanh of the net vote count / 3), so a few votes shift ranking gently and never hide a source entirely.
+ */
+export async function getSourceAffinity(ownerId: string): Promise<Record<string, number>> {
+  const rows = await query<{ source_id: string; net: number }>(
+    `select a.source_id, sum(f.value)::int net from article_feedback f join articles a on a.id = f.article_id
+     where f.owner_id = $1 and f.created_at > now() - interval '30 days' group by a.source_id`,
+    [ownerId],
+  );
+  return Object.fromEntries(rows.map((r) => [r.source_id, Math.tanh(r.net / 3)]));
 }

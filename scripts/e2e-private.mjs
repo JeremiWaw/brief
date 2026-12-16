@@ -56,9 +56,17 @@ check(await page.isVisible("text=AI summary"), "article page renders");
 const ext = await page.locator("a[target=_blank]").first().getAttribute("href");
 check(/^https?:\/\//.test(ext), `original link present (${ext?.slice(0, 50)})`);
 await page.screenshot({ path: `${out}/article.png`, fullPage: true });
-await page.click("text=More like this");
+// Feedback toggles; compare against the prior state so repeated runs stay valid, then restore it.
+const likeBtn = "button:has-text('More like this')";
+const before = (await page.getAttribute(likeBtn, "aria-pressed")) === "true";
+await page.click(likeBtn);
+await page.waitForFunction(([sel, prev]) => (document.querySelector(sel)?.getAttribute("aria-pressed") === "true") !== prev, [likeBtn.replace(":has-text('More like this')", ""), before]).catch(() => {});
+await page.waitForTimeout(800);
+await page.reload();
+const after = (await page.getAttribute(likeBtn, "aria-pressed")) === "true";
+check(after !== before, `feedback toggled and persisted (${before} → ${after})`);
+await page.click(likeBtn);
 await page.waitForTimeout(1500);
-check((await page.getAttribute("button:has-text('More like this')", "aria-pressed")) === "true", "feedback saved");
 
 // Settings
 await page.goto(base + "/settings");

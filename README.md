@@ -1,36 +1,114 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Brief
 
-## Getting Started
+A calm, private morning news hub: one place to read the stories that matter to you without visiting dozens of sites or using
+social media. Apple News–inspired layout — a Daily Brief first, an editorial magazine below — built for one private owner, plus an
+isolated public demo with fictional stories.
 
-First, run the development server:
+- **Today**: date and greeting, refresh status, *since your last visit*, Daily Brief (AI or clearly labeled extractive digest),
+  Top Stories, Watchlist updates and per-category sections.
+- **Feed**: unified or per-category, source filter, newest/most-relevant sort, grid/list view, near-duplicate stories grouped with
+  “also covered by” links.
+- **Watchlist**: topics, companies, products and events matched on whole words (diacritic-insensitive) across all stored stories,
+  with optional discovery via a Google News query.
+- **Search**: over stored stories only (last 30 days); it never claims to search the web.
+- **Sources**: 29 validated feeds out of the box (see [SOURCE_STATUS.md](SOURCE_STATUS.md)), add any site/feed/YouTube channel/
+  GitHub repo/Steam game by URL, per-source health, priority, category, enable/disable.
+- **Refresh on demand only**: when you open Brief or press Refresh. The server enforces per-category cooldowns (configurable)
+  identically across devices. No cron, no background polling.
+- **AI (optional, free tier)**: Groq with strict JSON-schema output, daily request/token caps, cached by content hash, citations
+  validated against real article IDs. Without a key everything still works with the extractive digest.
+- Light/dark/system theme, responsive from 375 px phones to desktop, keyboard accessible, reduced-motion aware.
+
+## Stack
+
+Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · Lucide · Zod · rss-parser · undici · `postgres` (Postgres.js)
+· Postgres on Supabase Free (production) or PGlite (local) · Vitest · Playwright. No paid services.
+
+## Run locally
+
+Requirements: Node.js ≥ 22 (tested with 24.24 LTS). No Docker or system Postgres needed.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local
+npm run hash-password -- 'choose a long passphrase'   # paste the output into BRIEF_OWNER_PASSWORD_HASH
+# set BRIEF_OWNER_EMAIL in .env.local
+
+npm run db:local     # terminal 1: embedded Postgres (PGlite) on 127.0.0.1:54329, data in .data/pglite
+npm run dev          # terminal 2: http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Sign in with the owner email and passphrase. On first sign-in Brief creates the schema (migrations run automatically, guarded by an
+advisory lock), seeds the source catalog, and the first refresh starts immediately. The public demo is at `/demo`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Command | What it does |
+|---|---|
+| `npm run dev` / `build` / `start` | Next.js dev server, production build, production server |
+| `npm run db:local` | Local single-connection Postgres (PGlite socket server) |
+| `npm run lint` · `npm run typecheck` · `npm test` | ESLint · route typegen + `tsc` · Vitest (unit + Postgres integration) |
+| `npm run hash-password -- '<pw>'` | Generates `BRIEF_OWNER_PASSWORD_HASH` (scrypt, no `$` characters) |
+| `npm run validate-sources` | Re-probes the SOURCES.md candidates through the production fetcher/parser (JSON to stdout) |
+| `node scripts/e2e-private.mjs <dir>` | Browser e2e of the private app (needs `OWNER_EMAIL`, `OWNER_PASSWORD`, `BASE_URL`) |
+| `node scripts/e2e-demo.mjs <dir>` | Browser e2e of the demo + anonymous/forged-session denial checks |
 
-## Learn More
+## Deploy (free tier)
 
-To learn more about Next.js, take a look at the following resources:
+Verified 2026-12-16: Vercel Hobby functions run up to 300 s (Brief needs < 60 s per refresh step) and the Hobby plan stops at its
+limits instead of billing; Supabase Free gives 500 MB database per project and 2 free projects; the Supabase *shared pooler* is IPv4
+and requires prepared statements to be off (Brief sets `prepare: false`).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. **Supabase** → New project (Free). In *Connect* → *Transaction pooler*, copy the URI (port **6543**), e.g.
+   `postgres://postgres.<ref>:<db-password>@aws-0-<region>.pooler.supabase.com:6543/postgres`.
+   Brief only uses Supabase as Postgres: no Supabase Auth, and the migration revokes `anon`/`authenticated` grants and enables
+   RLS with no policies, so the public anon key cannot read anything.
+2. **Vercel** → New project from this repository (Hobby). Framework preset: Next.js. Environment variables:
+   - `DATABASE_URL` – the pooler URI from step 1
+   - `BRIEF_OWNER_EMAIL` – your email
+   - `BRIEF_OWNER_PASSWORD_HASH` – output of `npm run hash-password`
+   - optional `GROQ_API_KEY`, `GROQ_MODEL` (default `openai/gpt-oss-20b`), `AI_DAILY_REQUEST_LIMIT`, `AI_DAILY_TOKEN_LIMIT`
+3. Deploy, open `https://<project>.vercel.app`, sign in. The schema is created on first request.
+   Do **not** enable paid add-ons or Pro trials; Brief needs none.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Note: Supabase may pause inactive free projects (the exact period was not confirmed in the docs checked; see the dashboard).
+Stored articles are a 30-day cache by design, so a paused or reset database loses nothing that a refresh cannot rebuild,
+except watchlist items and preferences.
 
-## Deploy on Vercel
+## Architecture
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```
+Browser ──(open app / Refresh)──▶ POST /api/refresh  ── auth + rate limit
+                                       │ refreshStep(): eligible = enabled ∧ cooldown elapsed ∧ not leased
+                                       │ atomic UPDATE … RETURNING lease (≤ 8 sources/step, 4 in parallel)
+                                       │ safeFetch (SSRF-safe, conditional GET, 3 MB/12 s caps) → parseFeed → sanitize
+                                       │ canonical URL + guid dedup, near-title clustering, upsert in a transaction
+                                       └▶ client repeats while remaining > 0, then router.refresh()
+Server components ──▶ repo.ts (owner-scoped SQL) ──▶ rank.ts (recency × priority × interests × coverage) ──▶ views
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `src/lib/net/safe-fetch.ts` – http(s) only, no credentials/odd ports, literal-IP checks, **connect-time DNS validation**
+  (blocks private, loopback, link-local/metadata, CGNAT, IPv4-mapped), per-hop redirect validation, byte/time caps.
+- `src/lib/feeds/` – RSS/Atom parsing (entity declarations refused), adapters (RSS, Google News query, YouTube, GitHub releases,
+  Steam), feed autodiscovery for *Add source*.
+- `src/lib/ingest/` – cooldown/backoff policy (pure), leases, clustering, retention cleanup (30 days, run during refresh, at most hourly).
+- `src/lib/brief.ts`, `src/lib/ai/` – extractive digest; optional AI digest and per-article summary in the article's language.
+- `src/lib/auth/` – single-owner allowlist from env, scrypt, DB sessions (SHA-256 of a random token in an HttpOnly cookie), login rate
+  limiting, same-origin checks on API POSTs; server actions and pages re-check the session.
+- `src/demo/` + `src/app/demo/` – static fictional fixtures; imports no database, auth, refresh or AI code.
+- `db/migrations/` – SQL migrations, applied automatically.
+
+## Limitations (honest list)
+
+- Coverage is limited to the feeds in Settings; Brief never claims comprehensive coverage. 6 catalog candidates are unsupported
+  (no public feed, login or bot blocking) and are shown as such. Google News query sources are unofficial and may break.
+- Brief stores headlines, publisher snippets and image links only. There is no reader mode: full text is read on the publisher's site.
+  AI summaries are explicitly based on headline + snippet only.
+- AI is optional and limited by the Groq free tier (`openai/gpt-oss-20b`: about 100 requests and 200K tokens per day at the time of
+  checking); Brief caps its own usage below that and falls back to the extractive digest.
+- Mixed-language digests are written in English (provisional default); per-article summaries use the article's language.
+- Single owner by design. There is no sign-up, password reset or multi-user support; change the password by replacing the env hash.
+- Not implemented (P1/P2): reader/focus mode, adaptive recommendations beyond simple feedback weighting, automatic AI
+  categorization, website monitoring, Reddit/Facebook/X/newsletter ingestion, multi-source synthesis, change detection, translation.
+
+See [PROGRESS.md](PROGRESS.md) for detailed status and next steps.

@@ -6,6 +6,8 @@ export type RankOptions = {
   categoryInterest: Record<string, number>; // 0 hidden, 1 normal, 2 more
   priorityTopics: string[];
   watchlist: WatchItem[];
+  /** Learned from feedback: sourceId → bounded affinity in [-1, 1]. */
+  sourceAffinity?: Record<string, number>;
 };
 
 const HALF_LIFE_HOURS = 10;
@@ -78,7 +80,8 @@ export function rankStories(articles: Article[], opts: RankOptions): RankedStory
       (interest === 2 ? 0.4 : 0) +
       (lead.imageUrl ? 0.1 : 0) +
       (lead.isDiscovery ? -0.3 : 0) +
-      Math.max(-0.5, Math.min(0.5, feedback * 0.25));
+      Math.max(-0.5, Math.min(0.5, feedback * 0.25)) +
+      (opts.sourceAffinity?.[lead.sourceId] ?? 0) * 0.3;
     out.push({
       ...lead,
       score: Math.max(0.05, base) * recency,

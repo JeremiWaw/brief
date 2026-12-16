@@ -14,8 +14,8 @@ export type TodayData = {
   totalStories: number;
 };
 
-export function rankForToday(articles: Article[], prefs: Preferences, watchlist: WatchItem[], now: Date): RankedStory[] {
-  return rankStories(articles, { now, categoryInterest: prefs.categoryInterest, priorityTopics: prefs.priorityTopics, watchlist });
+export function rankForToday(articles: Article[], prefs: Preferences, watchlist: WatchItem[], now: Date, sourceAffinity: Record<string, number> = {}): RankedStory[] {
+  return rankStories(articles, { now, categoryInterest: prefs.categoryInterest, priorityTopics: prefs.priorityTopics, watchlist, sourceAffinity });
 }
 
 export function assembleToday(args: {

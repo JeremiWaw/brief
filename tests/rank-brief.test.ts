@@ -23,6 +23,14 @@ describe("ranking", () => {
     const b = rankStories(demoArticles, { ...opts, priorityTopics: ["Mostek"] }).findIndex((s) => s.id === "a14");
     expect(b).toBeLessThan(a);
   });
+  it("source affinity from feedback adjusts ranking within bounds", () => {
+    const base = rankStories(demoArticles, opts).findIndex((s) => s.id === "a14");
+    const liked = rankStories(demoArticles, { ...opts, sourceAffinity: { "s-seed": 1 } }).findIndex((s) => s.id === "a14");
+    const disliked = rankStories(demoArticles, { ...opts, sourceAffinity: { "s-seed": -1 } }).findIndex((s) => s.id === "a14");
+    expect(liked).toBeLessThan(base);
+    expect(disliked).toBeGreaterThan(base);
+    expect(disliked).toBeGreaterThanOrEqual(0);
+  });
   it("pickDiverse caps stories per category", () => {
     const picked = pickDiverse(rankStories(demoArticles, opts), 10, 2);
     const counts = picked.reduce<Record<string, number>>((m, s) => ((m[s.category] = (m[s.category] ?? 0) + 1), m), {});
