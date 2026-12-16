@@ -75,14 +75,7 @@ export async function refreshStep(ownerId: string, trigger: Trigger): Promise<Re
   const token = crypto.randomUUID();
   for (const s of eligible) {
     if (leased.length >= BATCH_SIZE) break;
-    // Atomic lease: re-checks lease and cooldown inside the UPDATE, so concurrent devices never double-fetch.
-    const got = await one<{ id: string }>(
-      `update sources set lease_until = now() + make_interval(secs => $3), lease_token = $2, last_attempt_at = now()
-       where id = $1 and owner_id = $4 and (lease_until is null or lease_until < now())
-         and (last_attempt_at is null or last_attempt_at <= now() - make_interval(mins => $5))
-       returning id`,
-      [s.id, token, LEASE_SECONDS, ownerId, effectiveCooldown(s, trigger, defaults, overrides)],
-    );
+    const got = await tryLease(ownerId, s.id, token, effectiveCooldown(s, trigger, defaults, overrides));
     if (got) leased.push(s);
   }
 
@@ -107,6 +100,21 @@ export async function refreshStep(ownerId: string, trigger: Trigger): Promise<Re
     skippedCooldown,
     nextEligibleAt: upcoming ? upcoming.toISOString() : null,
   };
+}
+
+/**
+ * Atomic lease: re-checks lease expiry and cooldown inside a single UPDATE, so concurrent requests from several
+ * devices can never fetch the same source twice. Returns true if this caller now owns the lease.
+ */
+export async function tryLease(ownerId: string, sourceId: string, token: string, cooldownMinutes: number): Promise<boolean> {
+  const got = await one<{ id: string }>(
+    `update sources set lease_until = now() + make_interval(secs => $3), lease_token = $2, last_attempt_at = now()
+     where id = $1 and owner_id = $4 and (lease_until is null or lease_until < now())
+       and (last_attempt_at is null or last_attempt_at <= now() - make_interval(mins => $5))
+     returning id`,
+    [sourceId, token, LEASE_SECONDS, ownerId, cooldownMinutes],
+  );
+  return !!got;
 }
 
 async function loadClusterPool(ownerId: string): Promise<ClusterRef[]> {

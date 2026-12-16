@@ -20,7 +20,7 @@ export function StoryMeta({ s, now, showCategory, categoryName }: { s: Story; no
           <Layers size={12} aria-hidden /> +{s.related.length} {s.related.length === 1 ? "source" : "sources"}
         </span>
       ) : null}
-      {s.isDiscovery ? <span className="rounded bg-surface-2 px-1.5 text-[0.68rem]">via {s.sourceName.replace(/ via Google News$/, "")} discovery</span> : null}
+      {s.isDiscovery ? <span className="rounded bg-surface-2 px-1.5 text-[0.68rem]" title={`Found via ${s.sourceName} (discovery, not a publisher feed)`}>discovery</span> : null}
     </div>
   );
 }

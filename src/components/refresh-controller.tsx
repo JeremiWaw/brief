@@ -50,7 +50,7 @@ export function RefreshController({ lastRefresh, autoOnOpen = true }: { lastRefr
             body: JSON.stringify({ trigger }),
           });
           if (res.status === 401) {
-            window.location.href = "/login";
+            router.push("/login");
             return;
           }
           if (!res.ok) throw new Error(res.status === 429 ? "Too many refresh requests; try again shortly." : `Refresh failed (${res.status})`);
@@ -76,12 +76,15 @@ export function RefreshController({ lastRefresh, autoOnOpen = true }: { lastRefr
   useEffect(() => {
     if (!autoOnOpen) return;
     // On-open refresh once per app open (the server still enforces per-source cooldowns across devices).
-    let last = 0;
-    try {
-      last = Number(sessionStorage.getItem(OPEN_KEY) ?? 0);
-      sessionStorage.setItem(OPEN_KEY, String(Date.now()));
-    } catch {}
-    if (Date.now() - last > 10 * 60_000) void run("open");
+    const t = setTimeout(() => {
+      let last = 0;
+      try {
+        last = Number(sessionStorage.getItem(OPEN_KEY) ?? 0);
+        sessionStorage.setItem(OPEN_KEY, String(Date.now()));
+      } catch {}
+      if (Date.now() - last > 10 * 60_000) void run("open");
+    }, 0);
+    return () => clearTimeout(t);
   }, [autoOnOpen, run]);
 
   let label: React.ReactNode = <>Updated {rel(lastRefresh)}</>;

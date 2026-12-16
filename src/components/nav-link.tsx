@@ -1,17 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { Suspense } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 
-export function NavLink({
-  href,
-  children,
-  icon,
-  exact,
-  mobile,
-  matchQuery,
-  alsoActive,
-}: {
+type NavLinkProps = {
   href: string;
   children: React.ReactNode;
   icon?: React.ReactNode;
@@ -19,7 +12,26 @@ export function NavLink({
   mobile?: boolean;
   matchQuery?: string;
   alsoActive?: string;
-}) {
+};
+
+/** Suspense keeps statically rendered pages (the demo) valid; the fallback renders the link without active state. */
+export function NavLink(props: NavLinkProps) {
+  return (
+    <Suspense fallback={<Item {...props} active={false} />}>
+      <ActiveNavLink {...props} />
+    </Suspense>
+  );
+}
+
+function ActiveNavLink({
+  href,
+  children,
+  icon,
+  exact,
+  mobile,
+  matchQuery,
+  alsoActive,
+}: NavLinkProps) {
   const pathname = usePathname();
   const search = useSearchParams();
   const path = href.split("?")[0];
@@ -32,6 +44,10 @@ export function NavLink({
     active = false;
   }
 
+  return <Item href={href} icon={icon} mobile={mobile} active={active}>{children}</Item>;
+}
+
+function Item({ href, children, icon, mobile, active }: NavLinkProps & { active: boolean }) {
   if (mobile) {
     return (
       <Link

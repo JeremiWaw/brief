@@ -20,7 +20,7 @@ export function StoryImage({
   sizes?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  const show = src && src.startsWith("https://") && !failed;
+  const show = src && (src.startsWith("https://") || src.startsWith("/demo/")) && !failed;
   return (
     <div className={`relative overflow-hidden bg-surface-2 ${className}`} style={{ aspectRatio: ratio }}>
       {show ? (
