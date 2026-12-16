@@ -314,6 +314,7 @@ const pl = {
     errRate: "Zbyt wiele prób. Spróbuj za 15 minut.",
     errInvalid: "Nieprawidłowy e-mail lub hasło.",
     errSession: "Nie udało się utworzyć sesji.",
+    errDatabase: (kind: string) => `Serwer nie może połączyć się z bazą danych (${kind}). Sprawdź DATABASE_URL w Vercel.`,
   },
   meta: { today: "Dziś", recap: "Przegląd", feed: "Historie", categories: "Kategorie", watchlist: "Obserwowane", search: "Szukaj", settings: "Ustawienia", signIn: "Logowanie", demo: "Demo" },
 };
@@ -607,6 +608,7 @@ const en: Dict = {
     errRate: "Too many attempts. Try again in 15 minutes.",
     errInvalid: "Incorrect email or password.",
     errSession: "Could not create session.",
+    errDatabase: (kind) => `The server cannot reach the database (${kind}). Check DATABASE_URL in Vercel.`,
   },
   meta: { today: "Today", recap: "Recap", feed: "Stories", categories: "Categories", watchlist: "Watchlist", search: "Search", settings: "Settings", signIn: "Sign in", demo: "Demo" },
 };
