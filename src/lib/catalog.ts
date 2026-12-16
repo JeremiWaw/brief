@@ -1,20 +1,24 @@
 import type { AdapterKind } from "./feeds/adapters";
 
-export type CategoryDef = { slug: string; name: string; cooldownMinutes: number };
+export type CategoryDef = { slug: string; name: string; namePl: string; cooldownMinutes: number };
 
-/** Cooldowns from ARCHITECTURE.md (hours → minutes). */
+/** Display order = sort order. Cooldowns from ARCHITECTURE.md (hours → minutes); sports refresh more often for results. */
 export const CATEGORIES: CategoryDef[] = [
-  { slug: "ai", name: "AI & Technology", cooldownMinutes: 120 },
-  { slug: "world", name: "World News", cooldownMinutes: 120 },
-  { slug: "poland", name: "Poland", cooldownMinutes: 120 },
-  { slug: "geopolitics", name: "Geopolitics", cooldownMinutes: 240 },
-  { slug: "startups", name: "Startups & Business", cooldownMinutes: 360 },
-  { slug: "programming", name: "Programming", cooldownMinutes: 360 },
-  { slug: "gaming", name: "Gaming", cooldownMinutes: 360 },
-  { slug: "career", name: "Career & Opportunities", cooldownMinutes: 720 },
-  { slug: "culture", name: "Culture & Entertainment", cooldownMinutes: 720 },
-  { slug: "health", name: "Health & Fitness", cooldownMinutes: 1440 },
+  { slug: "world", name: "World News", namePl: "Świat", cooldownMinutes: 120 },
+  { slug: "poland", name: "Poland", namePl: "Polska", cooldownMinutes: 120 },
+  { slug: "geopolitics", name: "Geopolitics", namePl: "Geopolityka", cooldownMinutes: 240 },
+  { slug: "business", name: "Business", namePl: "Biznes", cooldownMinutes: 240 },
+  { slug: "ai", name: "AI & Technology", namePl: "AI i technologia", cooldownMinutes: 120 },
+  { slug: "programming", name: "Programming", namePl: "Programowanie", cooldownMinutes: 360 },
+  { slug: "sports", name: "Sports", namePl: "Sport", cooldownMinutes: 120 },
+  { slug: "music", name: "Music", namePl: "Muzyka", cooldownMinutes: 360 },
+  { slug: "gaming", name: "Gaming", namePl: "Gry", cooldownMinutes: 360 },
+  { slug: "culture", name: "Culture & Entertainment", namePl: "Kultura i rozrywka", cooldownMinutes: 720 },
+  { slug: "health", name: "Health & Fitness", namePl: "Zdrowie i fitness", cooldownMinutes: 1440 },
 ];
+
+/** Bump when SOURCE_CATALOG gains entries; existing owners receive entries with `since` > their stored version once. */
+export const CATALOG_VERSION = 2;
 
 export const WATCHLIST_DISCOVERY_COOLDOWN_MINUTES = 360;
 
@@ -30,6 +34,10 @@ export type CatalogEntry = {
   enabled?: boolean;
   status?: "active" | "unsupported" | "needs_config";
   note?: string;
+  /** Sub-topic label for every story from this source (see subtopics.ts). */
+  subtopic?: string;
+  /** Catalog version that introduced the entry (default 1). */
+  since?: number;
 };
 
 const gn = (query: string) => ({ query, hl: "en-US", gl: "US" });
@@ -48,14 +56,33 @@ export const SOURCE_CATALOG: CatalogEntry[] = [
   { name: "The Decoder", category: "ai", adapter: "rss", config: { url: "https://the-decoder.com/feed/" }, siteUrl: "https://the-decoder.com/", language: "en", priority: 3 },
   { name: "Latent Space", category: "ai", adapter: "rss", config: { url: "https://www.latent.space/feed" }, siteUrl: "https://www.latent.space/", language: "en", priority: 3 },
 
-  // Startups
-  { name: "Y Combinator Blog", category: "startups", adapter: "rss", config: { url: "https://www.ycombinator.com/blog/rss/" }, siteUrl: "https://www.ycombinator.com/blog", language: "en", priority: 3 },
+  // Business (validated 2026-12-16; Bankier.pl skipped: newest item was a week old)
+  { name: "Y Combinator Blog", category: "business", adapter: "rss", config: { url: "https://www.ycombinator.com/blog/rss/" }, siteUrl: "https://www.ycombinator.com/blog", language: "en", priority: 3, subtopic: "startups" },
+  { name: "BBC News – Business", category: "business", adapter: "rss", config: { url: "https://feeds.bbci.co.uk/news/business/rss.xml" }, siteUrl: "https://www.bbc.com/news/business", language: "en", priority: 4, since: 2 },
+  { name: "The Guardian – Business", category: "business", adapter: "rss", config: { url: "https://www.theguardian.com/uk/business/rss" }, siteUrl: "https://www.theguardian.com/business", language: "en", priority: 3, since: 2 },
+  { name: "CNBC – Top News", category: "business", adapter: "rss", config: { url: "https://www.cnbc.com/id/100003114/device/rss/rss.html" }, siteUrl: "https://www.cnbc.com/", language: "en", priority: 3, since: 2 },
+  { name: "TechCrunch – Startups", category: "business", adapter: "rss", config: { url: "https://techcrunch.com/category/startups/feed/" }, siteUrl: "https://techcrunch.com/category/startups/", language: "en", priority: 3, subtopic: "startups", since: 2 },
+  { name: "Business Insider Polska", category: "business", adapter: "rss", config: { url: "https://businessinsider.com.pl/.feed" }, siteUrl: "https://businessinsider.com.pl/", language: "pl", priority: 4, since: 2 },
+  { name: "Money.pl", category: "business", adapter: "rss", config: { url: "https://www.money.pl/rss/" }, siteUrl: "https://www.money.pl/", language: "pl", priority: 3, since: 2 },
+  { name: "Puls Biznesu", category: "business", adapter: "rss", config: { url: "https://www.pb.pl/rss/najnowsze.xml" }, siteUrl: "https://www.pb.pl/", language: "pl", priority: 3, since: 2 },
 
-  // Career
-  { name: "Devpost", category: "career", adapter: "unsupported", siteUrl: "https://devpost.com/hackathons", language: "en", status: "unsupported", note: "Feed and listing return HTTP 403 to automated requests; not bypassed." },
-  { name: "Luma", category: "career", adapter: "unsupported", siteUrl: "https://luma.com/discover", language: "en", status: "unsupported", note: "No public feed; discover page is a JavaScript app. No permitted machine-readable endpoint verified." },
-  { name: "YC Work at a Startup", category: "career", adapter: "unsupported", siteUrl: "https://www.workatastartup.com/jobs", language: "en", status: "unsupported", note: "Job listings require a logged-in account; not accessed." },
-  { name: "Opportunities via Google News", category: "career", adapter: "google_news", config: gn('(hackathon OR fellowship OR "AI meetup" OR accelerator) (Warsaw OR Poland OR remote) when:14d'), siteUrl: "https://news.google.com/", language: "en", priority: 3, discovery: true, note: "Unofficial Google News query feed. Query follows SOURCES.md priorities (Warsaw, remote, hackathons, AI meetups, fellowships); edit in Settings." },
+  // Sports (validated 2026-12-16; NHL.com has no feed, MMA Junkie returns HTTP 402 to automated requests)
+  { name: "BBC Sport – Football", category: "sports", adapter: "rss", config: { url: "https://feeds.bbci.co.uk/sport/football/rss.xml" }, siteUrl: "https://www.bbc.com/sport/football", language: "en", priority: 4, subtopic: "football", since: 2 },
+  { name: "ESPN – NBA", category: "sports", adapter: "rss", config: { url: "https://www.espn.com/espn/rss/nba/news" }, siteUrl: "https://www.espn.com/nba/", language: "en", priority: 3, subtopic: "nba", since: 2 },
+  { name: "ESPN – NHL", category: "sports", adapter: "rss", config: { url: "https://www.espn.com/espn/rss/nhl/news" }, siteUrl: "https://www.espn.com/nhl/", language: "en", priority: 3, subtopic: "nhl", since: 2 },
+  { name: "MMA Fighting", category: "sports", adapter: "rss", config: { url: "https://www.mmafighting.com/rss/index.xml" }, siteUrl: "https://www.mmafighting.com/", language: "en", priority: 3, subtopic: "mma", since: 2 },
+  { name: "Sport.pl", category: "sports", adapter: "rss", config: { url: "https://www.sport.pl/pub/rss/sport.xml" }, siteUrl: "https://www.sport.pl/", language: "pl", priority: 3, since: 2 },
+  { name: "WP SportoweFakty", category: "sports", adapter: "rss", config: { url: "https://sportowefakty.wp.pl/rss.xml" }, siteUrl: "https://sportowefakty.wp.pl/", language: "pl", priority: 3, since: 2 },
+  { name: "Przegląd Sportowy", category: "sports", adapter: "rss", config: { url: "https://przegladsportowy.onet.pl/.feed" }, siteUrl: "https://przegladsportowy.onet.pl/", language: "pl", priority: 4, since: 2 },
+
+  // Music (validated 2026-12-16)
+  { name: "Pitchfork – News", category: "music", adapter: "rss", config: { url: "https://pitchfork.com/feed/feed-news/rss" }, siteUrl: "https://pitchfork.com/news/", language: "en", priority: 4, since: 2 },
+  { name: "Pitchfork – Album reviews", category: "music", adapter: "rss", config: { url: "https://pitchfork.com/feed/feed-album-reviews/rss" }, siteUrl: "https://pitchfork.com/reviews/albums/", language: "en", priority: 3, subtopic: "release", since: 2 },
+  { name: "Stereogum", category: "music", adapter: "rss", config: { url: "https://stereogum.com/feed" }, siteUrl: "https://www.stereogum.com/", language: "en", priority: 3, since: 2 },
+  { name: "NME", category: "music", adapter: "rss", config: { url: "https://www.nme.com/feed" }, siteUrl: "https://www.nme.com/", language: "en", priority: 3, since: 2 },
+  { name: "Consequence", category: "music", adapter: "rss", config: { url: "https://consequence.net/feed/" }, siteUrl: "https://consequence.net/", language: "en", priority: 3, since: 2 },
+  { name: "Glamrap", category: "music", adapter: "rss", config: { url: "https://glamrap.pl/feed/" }, siteUrl: "https://glamrap.pl/", language: "pl", priority: 3, since: 2 },
+  { name: "Popkiller", category: "music", adapter: "rss", config: { url: "https://popkiller.pl/rss.xml" }, siteUrl: "https://popkiller.pl/", language: "pl", priority: 3, since: 2 },
 
   // World
   { name: "BBC News – World", category: "world", adapter: "rss", config: { url: "https://feeds.bbci.co.uk/news/world/rss.xml" }, siteUrl: "https://www.bbc.com/news/world", language: "en", priority: 4 },

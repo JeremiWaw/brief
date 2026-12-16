@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw, AlertTriangle, Check } from "lucide-react";
 import type { RefreshResponse, SourceResult } from "@/lib/ingest/refresh";
+import { tr, type Lang } from "@/lib/i18n";
 
 type State =
   | { phase: "idle" }
@@ -13,23 +14,26 @@ type State =
 
 const OPEN_KEY = "brief-open-refresh-at";
 
-function rel(iso: string | null): string {
-  if (!iso) return "never";
+function rel(iso: string | null, lang: Lang): string {
+  const t = tr(lang).time;
+  if (!iso) return t.never;
   const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m}m ago`;
+  if (m < 1) return t.justNow;
+  if (m < 60) return t.minAgo(m);
   const h = Math.round(m / 60);
-  return h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
+  return h < 24 ? t.hAgo(h) : t.dAgo(Math.round(h / 24));
 }
 
-function until(iso: string | null): string | null {
+function until(iso: string | null, lang: Lang): string | null {
   if (!iso) return null;
+  const t = tr(lang).time;
   const m = Math.max(1, Math.round((Date.parse(iso) - Date.now()) / 60000));
-  return m < 60 ? `${m}m` : `${Math.round(m / 60)}h`;
+  return m < 60 ? t.inMin(m) : t.inH(Math.round(m / 60));
 }
 
-export function RefreshController({ lastRefresh, autoOnOpen = true }: { lastRefresh: string | null; autoOnOpen?: boolean }) {
+export function RefreshController({ lastRefresh, lang, autoOnOpen = true }: { lastRefresh: string | null; lang: Lang; autoOnOpen?: boolean }) {
   const router = useRouter();
+  const t = tr(lang).refresh;
   const [state, setState] = useState<State>({ phase: "idle" });
   const [showDetails, setShowDetails] = useState(false);
   const running = useRef(false);
@@ -53,7 +57,7 @@ export function RefreshController({ lastRefresh, autoOnOpen = true }: { lastRefr
             router.push("/login");
             return;
           }
-          if (!res.ok) throw new Error(res.status === 429 ? "Too many refresh requests; try again shortly." : `Refresh failed (${res.status})`);
+          if (!res.ok) throw new Error(res.status === 429 ? t.tooMany : t.failedStatus(res.status));
           const data = (await res.json()) as RefreshResponse;
           all.push(...data.results);
           if (i === 0) total = data.eligibleTotal;
@@ -65,12 +69,13 @@ export function RefreshController({ lastRefresh, autoOnOpen = true }: { lastRefr
         setState({ phase: "done", newArticles, failed: all.filter((r) => !r.ok), checked: all.length, nextEligibleAt: next });
         if (newArticles > 0 || all.length > 0) router.refresh();
       } catch (e) {
-        setState({ phase: "error", message: (e as Error).message || "Network error. Showing cached stories." });
+        // fetch() rejects with a TypeError on network failure; HTTP errors are thrown above with a translated message.
+        setState({ phase: "error", message: e instanceof TypeError || e instanceof SyntaxError ? t.network : (e as Error).message || t.network });
       } finally {
         running.current = false;
       }
     },
-    [router],
+    [router, t],
   );
 
   useEffect(() => {
@@ -87,11 +92,11 @@ export function RefreshController({ lastRefresh, autoOnOpen = true }: { lastRefr
     return () => clearTimeout(t);
   }, [autoOnOpen, run]);
 
-  let label: React.ReactNode = <>Updated {rel(lastRefresh)}</>;
-  if (state.phase === "running") label = state.total ? <>Checking sources {state.done}/{state.total}…</> : <>Checking sources…</>;
+  let label: React.ReactNode = t.updated(rel(lastRefresh, lang));
+  if (state.phase === "running") label = state.total ? t.checking(state.done, state.total) : t.checkingShort;
   if (state.phase === "done") {
-    if (state.checked === 0) label = <>Up to date{state.nextEligibleAt ? ` · next check in ${until(state.nextEligibleAt)}` : ""}</>;
-    else label = state.newArticles > 0 ? <>{state.newArticles} new {state.newArticles === 1 ? "story" : "stories"}</> : <>No new stories</>;
+    if (state.checked === 0) label = <>{t.upToDate}{state.nextEligibleAt ? t.nextIn(until(state.nextEligibleAt, lang) ?? "") : ""}</>;
+    else label = state.newArticles > 0 ? t.newStories(state.newArticles) : t.noNew;
   }
   if (state.phase === "error") label = <>{state.message}</>;
 
@@ -108,7 +113,7 @@ export function RefreshController({ lastRefresh, autoOnOpen = true }: { lastRefr
           aria-expanded={showDetails}
           className="inline-flex items-center gap-1 rounded-full border border-rule px-2 py-1 text-xs text-warn"
         >
-          <AlertTriangle size={13} aria-hidden /> {failed.length} failed
+          <AlertTriangle size={13} aria-hidden /> {t.failed(failed.length)}
         </button>
       ) : state.phase === "done" && state.checked > 0 ? (
         <Check size={15} className="text-ok" aria-hidden />
@@ -120,11 +125,11 @@ export function RefreshController({ lastRefresh, autoOnOpen = true }: { lastRefr
         className="inline-flex items-center gap-1.5 rounded-full border border-rule bg-surface px-3 py-1.5 font-medium hover:bg-surface-2 disabled:opacity-60"
       >
         <RefreshCw size={14} className={state.phase === "running" ? "spin" : ""} aria-hidden />
-        <span>{state.phase === "running" ? "Refreshing" : "Refresh"}</span>
+        <span>{state.phase === "running" ? t.refreshing : t.refresh}</span>
       </button>
       {showDetails && failed.length > 0 ? (
-        <div role="dialog" aria-label="Source errors" className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-rule bg-surface p-3 shadow-lg">
-          <p className="mb-2 text-xs text-ink-3">Cached stories from these sources are kept. Details in Settings → Sources.</p>
+        <div role="dialog" aria-label={t.errorsTitle} className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-rule bg-surface p-3 shadow-lg">
+          <p className="mb-2 text-xs text-ink-3">{t.errorsNote}</p>
           <ul className="space-y-1.5 text-xs">
             {failed.map((f) => (
               <li key={f.sourceId}>

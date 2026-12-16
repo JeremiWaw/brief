@@ -16,7 +16,7 @@ export function aiModel(): string {
 
 function limits() {
   return {
-    requests: Number(process.env.AI_DAILY_REQUEST_LIMIT ?? 40),
+    requests: Number(process.env.AI_DAILY_REQUEST_LIMIT ?? 80),
     tokens: Number(process.env.AI_DAILY_TOKEN_LIMIT ?? 150_000),
   };
 }
@@ -54,8 +54,8 @@ export async function structuredCompletion<T>(
   if (est > 7_500) return { ok: false, error: "Request too large for the free-tier token-per-minute limit" };
   if (!(await reserve(ownerId, est))) return { ok: false, error: "Daily AI budget reached" };
   const model = aiModel();
-  try {
-    const res = await fetch(ENDPOINT, {
+  const send = () =>
+    fetch(ENDPOINT, {
       method: "POST",
       signal: AbortSignal.timeout(45_000),
       headers: { authorization: `Bearer ${process.env.GROQ_API_KEY}`, "content-type": "application/json" },
@@ -70,6 +70,14 @@ export async function structuredCompletion<T>(
         response_format: { type: "json_schema", json_schema: { name: opts.schemaName, strict: true, schema: opts.schema } },
       }),
     });
+  try {
+    let res = await send();
+    // Free tier tokens-per-minute limit: wait once if the provider says it is a short wait, otherwise give up.
+    const wait = Number(res.headers.get("retry-after"));
+    if (res.status === 429 && Number.isFinite(wait) && wait > 0 && wait <= 30) {
+      await new Promise((r) => setTimeout(r, wait * 1000));
+      res = await send();
+    }
     if (!res.ok) {
       await settle(ownerId, est, 0);
       return { ok: false, error: `AI provider HTTP ${res.status}` };

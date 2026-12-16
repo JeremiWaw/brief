@@ -3,109 +3,91 @@ import { ChevronRight, Eye } from "lucide-react";
 import type { Category } from "@/lib/types";
 import type { TodayData } from "@/lib/today";
 import { fullDate, todayHeading, timeAgo } from "@/lib/format";
-import { DailyBriefCard } from "./daily-brief";
-import { CardStory, LeadStory, RowStory } from "./story";
+import { tr, type Lang } from "@/lib/i18n";
+import { RecapCard } from "./recap";
+import { CardStory, LeadStory } from "./story";
 
-export function TodayView({ data, categories, base, demo = false }: { data: TodayData; categories: Category[]; base: string; demo?: boolean }) {
-  const h = todayHeading(data.now);
+export function TodayView({
+  data, categories, base, lang, demo = false, translate = [],
+}: { data: TodayData; categories: Category[]; base: string; lang: Lang; demo?: boolean; translate?: string[] }) {
+  const t = tr(lang);
+  const h = todayHeading(data.now, lang);
   const catName = new Map(categories.map((c) => [c.slug, c.name]));
   const [lead, ...rest] = data.top;
   const empty = data.totalStories === 0;
+  const sinceHref = data.since ? `${base}/feed?since=${encodeURIComponent(data.since)}` : null;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-12">
+    <div className="mx-auto max-w-6xl space-y-10">
       <header className="space-y-1">
         <p className="kicker text-accent">{h.weekday}, {h.date}</p>
         <h1 className="headline text-[2.4rem] sm:text-[3rem]">{h.greeting}.</h1>
         <p className="text-ink-2">
-          {empty
-            ? "No stories yet."
-            : data.since
-              ? <>{data.sinceCount > 0 ? <><strong className="text-ink">{data.sinceCount} new {data.sinceCount === 1 ? "story" : "stories"}</strong> since your last visit ({timeAgo(data.since, data.now)}).</> : <>Nothing new since your last visit ({timeAgo(data.since, data.now)}).</>}</>
-              : <>Here’s what’s happening.</>}
-          {data.lastRefresh ? <span className="text-ink-3"> Last successful refresh {fullDate(data.lastRefresh)}.</span> : null}
+          {empty ? (
+            t.today.noStories
+          ) : data.since ? (
+            data.sinceCount > 0 && sinceHref ? (
+              <Link href={sinceHref} className="font-semibold text-ink underline decoration-rule underline-offset-4 hover:decoration-ink">
+                {t.today.newSince(data.sinceCount)}
+              </Link>
+            ) : (
+              t.today.nothingNew
+            )
+          ) : (
+            t.today.whatsHappening
+          )}
+          {data.since && !empty ? <span className="text-ink-3"> ({timeAgo(data.since, data.now, lang)}).</span> : null}
+          {data.lastRefresh ? <span className="text-ink-3"> {t.today.lastRefresh(fullDate(data.lastRefresh, lang))}</span> : null}
         </p>
       </header>
 
       {empty ? (
         <div className="rounded-2xl border border-dashed border-rule p-8 text-center">
-          <h2 className="headline text-2xl">Your sources are being checked</h2>
-          <p className="mt-2 text-ink-2">
-            {demo ? "The demo has no stories." : "The first refresh runs automatically when you open Brief. Stories appear here once at least one source responds."}
-          </p>
+          <h2 className="headline text-2xl">{t.today.emptyTitle}</h2>
+          <p className="mt-2 text-ink-2">{demo ? t.today.emptyDemo : t.today.emptyText}</p>
         </div>
       ) : (
         <>
-          <DailyBriefCard brief={data.brief} allowAiLoad={!demo} />
+          <RecapCard recap={data.recap} categories={categories} lang={lang} base={base} moreHref={`${base}/recap`} compact aiLoad={demo ? undefined : { translate }} />
 
-          {data.sinceStories.length > 0 ? (
-            <section aria-labelledby="since-h">
-              <SectionHeader id="since-h" title="Since your last visit" />
-              <div className="divide-y divide-rule border-y border-rule">
-                {data.sinceStories.map((s) => (
-                  <RowStory key={s.id} s={s} now={data.now} base={base} showCategory categoryName={catName.get(s.category)} thumb={false} />
-                ))}
-              </div>
+          {data.watch.length > 0 ? (
+            <section aria-labelledby="watch-h" className="flex flex-wrap items-center gap-2">
+              <h2 id="watch-h" className="kicker mr-1 inline-flex items-center gap-1.5 text-ink-2">
+                <Eye size={14} className="text-accent" aria-hidden /> {t.today.watchTitle}
+              </h2>
+              {data.watch.map(({ item, count, latest }) => (
+                <Link
+                  key={item.id}
+                  href={`${base}/watchlist#w-${item.id}`}
+                  title={latest.title}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-rule bg-surface px-3 py-1 text-sm hover:border-ink-3"
+                >
+                  <span className="font-semibold">{item.name}</span>
+                  <span className="text-accent">{t.today.watchNew(count)}</span>
+                </Link>
+              ))}
             </section>
           ) : null}
 
           {lead ? (
             <section aria-labelledby="top-h">
-              <SectionHeader id="top-h" title="Top Stories" />
-              <LeadStory s={lead} now={data.now} base={base} categoryName={catName.get(lead.category)} />
+              <SectionHeader id="top-h" title={t.today.topStories} />
+              <LeadStory s={lead} now={data.now} base={base} lang={lang} categoryName={catName.get(lead.category)} />
               {rest.length > 0 ? (
                 <div className="mt-8 grid gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
                   {rest.map((s) => (
-                    <CardStory key={s.id} s={s} now={data.now} base={base} categoryName={catName.get(s.category)} />
+                    <CardStory key={s.id} s={s} now={data.now} base={base} lang={lang} categoryName={catName.get(s.category)} />
                   ))}
                 </div>
               ) : null}
             </section>
           ) : null}
 
-          <section aria-labelledby="watch-h">
-            <SectionHeader id="watch-h" title="Watchlist" href={`${base}/watchlist`} linkLabel="Manage" />
-            {data.watch.length === 0 ? (
-              <div className="flex items-start gap-3 rounded-xl border border-rule bg-surface p-5">
-                <Eye size={20} className="mt-0.5 text-accent" aria-hidden />
-                <p className="text-ink-2">
-                  Track topics, companies, products or events across all your sources.{" "}
-                  <Link href={`${base}/watchlist`} className="font-semibold text-ink underline underline-offset-4">Add your first watch</Link>.
-                </p>
-              </div>
-            ) : (
-              <div className="grid gap-6 md:grid-cols-2">
-                {data.watch.map(({ item, stories, total }) => (
-                  <div key={item.id} className="rounded-xl border border-rule bg-surface px-5 pt-4 pb-1">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <h3 className="font-semibold">{item.name}</h3>
-                      <span className="text-xs text-ink-3">{total} {total === 1 ? "match" : "matches"} · 72h</span>
-                    </div>
-                    {stories.length ? (
-                      <div className="divide-y divide-rule">
-                        {stories.map((s) => (
-                          <RowStory key={s.id} s={s} now={data.now} base={base} thumb={false} />
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="py-4 text-sm text-ink-3">No matching stories in the last 72 hours.</p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {data.byCategory.map(({ category, stories }) => (
-            <section key={category.slug} aria-labelledby={`cat-${category.slug}`}>
-              <SectionHeader id={`cat-${category.slug}`} title={category.name} href={`${base}/feed?category=${category.slug}`} linkLabel="More" />
-              <div className="grid gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
-                {stories.map((s) => (
-                  <CardStory key={s.id} s={s} now={data.now} base={base} showCategory={false} />
-                ))}
-              </div>
-            </section>
-          ))}
+          <div className="border-t border-rule pt-6 text-center">
+            <Link href={`${base}/feed`} className="inline-flex items-center gap-1 rounded-full border border-rule px-5 py-2 text-sm font-medium hover:bg-surface-2">
+              {t.today.allStoriesLink} <ChevronRight size={16} aria-hidden />
+            </Link>
+          </div>
         </>
       )}
     </div>
@@ -118,7 +100,7 @@ export function SectionHeader({ id, title, href, linkLabel }: { id: string; titl
       <h2 id={id} className="headline text-[1.5rem] sm:text-[1.7rem]">{title}</h2>
       {href ? (
         <Link href={href} className="inline-flex items-center text-sm font-medium text-ink-2 hover:text-ink">
-          {linkLabel ?? "More"} <ChevronRight size={16} aria-hidden />
+          {linkLabel} <ChevronRight size={16} aria-hidden />
         </Link>
       ) : null}
     </div>

@@ -37,7 +37,8 @@ free Supabase project and a free Vercel project (credentials below). No paid ser
 | Security headers | CSP (self + https images), X-Frame-Options DENY, nosniff, referrer policy, permissions policy, no `x-powered-by` | `curl -I` on prod build |
 
 ## Test results (latest run, 2026-12-16)
-- `npm run lint` — clean. `npm run typecheck` — clean. `npm test` — **66/66 passed** (6 files).
+- After the revision: lint and typecheck clean; `npm test` **82/82** (8 files); `next build` OK; `e2e-private` all PASS on the dev server, `e2e-demo` 69/69.
+- Before the revision: `npm run lint` — clean. `npm run typecheck` — clean. `npm test` — **66/66 passed** (6 files).
 - `next build` — success (demo prerendered static; private routes dynamic).
 - `scripts/e2e-private.mjs` on production server — 17/17 PASS on two consecutive runs, no console errors.
 - `scripts/e2e-demo.mjs` on production server — 51/51 PASS (7 pages × desktop + mobile, 0 private API calls, anon/forged session denied).
@@ -56,6 +57,23 @@ free Supabase project and a free Vercel project (credentials below). No paid ser
    free limits 10 RPM / 100 RPD / 8K TPM / 200K TPD (checked 2026-12-16). Requests kept < 7.5K tokens.
 8. **Times displayed in Europe/Warsaw**; mixed-language digest in English (provisional, per SPEC).
 9. **Manual refresh floor 15 min per source**; on-open uses configured cooldown. Backoff 15·2^(n−1) min, capped 24 h (manual capped 1 h).
+
+## Revision 2026-12-16 (owner review)
+| Change | What | Evidence |
+|---|---|---|
+| Watchlist bug | The six identical “Trump” blocks were left by the e2e test (one watch per run, never removed). Removed; migration de-duplicates; unique `(owner, name_key)` index (case/diacritics-insensitive); e2e uses `e2e-test-watch` and deletes it | `tests/migrate.test.ts`, `tests/db.test.ts`, e2e “duplicate watch name rejected”, “test watch removed” |
+| Watchlist purpose | Follows named people/companies/products/events across all categories. Today shows only one chip per watch with new matches; “Priority topics” merged into watches as “Boost in rankings” | `tests/rank-recap.test.ts` |
+| Today | Removed per-category sections; order: header (N new → `/feed?since=`), daily recap (phones: top line per category), Top Stories (7), watch updates, link to All stories | e2e “no per-category sections on Today”, screenshots desktop + 375 px |
+| Categories | Business replaces Startups & Business + Career (career catalog sources removed, user sources moved to World); Sports and Music added with sub-topic filters (`/feed?category=sports&topic=nba`) | migration test; e2e Sports → NBA, Music |
+| Sources | 21 new validated feeds (7 sports, 7 music, 7 business + YC moved), added once to existing owners via catalog versioning | SOURCE_STATUS.md, `tests/db.test.ts` catalog sync |
+| Recaps | `/recap` Day/Week + daily recap on Today; typed lines per category; weekly “story of the week”; coverage-gap note (no background fetching). AI: one request per batch of categories, uncited lines dropped, failures fall back per category, retry suppressed for 30 min, recap reused 2 h (day) / 12 h (week) | `tests/rank-recap.test.ts`, `tests/ai.test.ts` (stubbed provider) |
+| Language | `language` preference (pl default) + cookie; all UI strings in `src/lib/i18n.ts`; recaps/summaries in the reader's language; cached AI headline translations marked “tłum. AI” with the original on the article page; language badge when untranslated; “only my language” filter | `tests/i18n.test.ts`, e2e language round trip |
+| Demo | Stays English (portfolio audience), new fictional sports/music stories, `/demo/recap` | `scripts/e2e-demo.mjs` 69/69 |
+
+Known limitations of this revision: without a Groq key, recaps list publisher headlines (keyword-typed, occasionally mis-typed) and foreign
+headlines stay in their language with a badge; a few feeds labelled English contain French/German items (Politico Europe, The Decoder) and are
+badged “EN”; standings/live scores exist only where headlines state them (no sports data API). Local DB backup before migration:
+`.data/pglite-backup-2026-12-16-pre-0002`.
 
 ## Blockers / required credentials (owner action)
 1. **Supabase**: create a free project; provide the *transaction pooler* connection string (port 6543) as `DATABASE_URL` in Vercel.

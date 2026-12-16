@@ -10,7 +10,7 @@ export const DEMO_NOW = "2026-03-02T07:30:00.000Z";
 
 export const demoCategories: Category[] = CATEGORIES.map((c) => ({ slug: c.slug, name: c.name }));
 
-type S = { id: string; name: string; category: string; priority: number; lang: string; discovery?: boolean };
+type S = { id: string; name: string; category: string; priority: number; lang: string; discovery?: boolean; subtopic?: string };
 const sources: S[] = [
   { id: "s-ledger", name: "The Northern Ledger", category: "world", priority: 4, lang: "en" },
   { id: "s-atlas", name: "Atlas Wire", category: "world", priority: 3, lang: "en" },
@@ -18,12 +18,14 @@ const sources: S[] = [
   { id: "s-circuit", name: "Circuit Weekly", category: "ai", priority: 4, lang: "en" },
   { id: "s-tensor", name: "Tensor Notes", category: "ai", priority: 3, lang: "en" },
   { id: "s-baltic", name: "Baltic Policy Review", category: "geopolitics", priority: 4, lang: "en" },
-  { id: "s-seed", name: "Seedstage Journal", category: "startups", priority: 3, lang: "en" },
+  { id: "s-seed", name: "Seedstage Journal", category: "business", priority: 3, lang: "en" },
   { id: "s-commit", name: "Commit Log Daily", category: "programming", priority: 3, lang: "en" },
   { id: "s-pixel", name: "Pixel Arcade", category: "gaming", priority: 3, lang: "en" },
   { id: "s-lift", name: "Lift Lab Notes", category: "health", priority: 3, lang: "en" },
   { id: "s-reel", name: "Reel Street", category: "culture", priority: 3, lang: "en" },
-  { id: "s-opps", name: "Opportunities (demo discovery)", category: "career", priority: 2, lang: "en", discovery: true },
+  { id: "s-arena", name: "Arena Sports Desk", category: "sports", priority: 3, lang: "en" },
+  { id: "s-hoops", name: "Hoops Ledger", category: "sports", priority: 3, lang: "en", subtopic: "nba" },
+  { id: "s-chord", name: "Chord & Verse", category: "music", priority: 3, lang: "en" },
 ];
 const src = new Map(sources.map((s) => [s.id, s]));
 
@@ -54,8 +56,11 @@ const rows: F[] = [
   ["a21", "s-lift", 30, "Video: three grip drills for climbers and lifters", "A short session of hangs and carries designed to build grip endurance safely.", 5],
   ["a22", "s-reel", 3.8, "Festival announces lineup with a focus on debut directors", "More than half of this year's competition films are first features.", 2],
   ["a23", "s-reel", 26, "Streaming series 'The Quiet Harbour' renewed for a second season", "Production is scheduled to begin in late summer.", null],
-  ["a24", "s-opps", 5, "Applications open for a spring AI hackathon in Warsaw", "A fictional 48-hour event for students and early-career engineers; remote participation available.", null, "hack"],
-  ["a25", "s-opps", 8, "Fellowship for early-stage founders opens second cohort", "Fictional programme offering mentoring and a small grant; deadline in four weeks.", null],
+  ["a24", "s-hoops", 5, "Harbor City Hawks beat Northgate 104–98 for a sixth straight win", "A fictional late run sealed it; the Hawks now lead their conference by two games.", 6],
+  ["a25", "s-arena", 8, "Riverside FC sign midfielder Tomas Vale on a three-year contract", "The fictional club confirmed the transfer after a medical on Sunday.", null],
+  ["a27", "s-arena", 3, "Kowal retains lightweight title with third-round finish", "The fictional champion stopped her challenger in the main event of a sold-out MMA card.", 3],
+  ["a28", "s-chord", 2.5, "Paper Lanterns announce second album 'Low Tide' and spring tour", "The fictional band shared a first single and twelve tour dates across Europe.", 4],
+  ["a29", "s-chord", 9, "Mira Sol releases music video for 'Glasshouse'", "The fictional singer's new video was shot in a single take in an empty greenhouse.", null],
   ["a26", "s-atlas", 22, "Museum returns restored medieval maps to public display", "The maps had been in conservation for three years.", 1],
 ];
 
@@ -65,13 +70,14 @@ export const demoArticles: Article[] = rows.map(([id, sid, h, title, snippet, im
   return {
     id, title, snippet, url: `https://example.com/brief-demo/${id}`, imageUrl: img ? IMG(img) : null, author: null,
     sourceId: s.id, sourceName: s.name, sourcePriority: s.priority, isDiscovery: !!s.discovery, category: s.category,
-    language: s.lang, publishedAt: t, fetchedAt: t, sortAt: t, storyKey: story ?? id, feedback: null,
+    language: s.lang, publishedAt: t, fetchedAt: t, sortAt: t, storyKey: story ?? id, feedback: null, subtopic: s.subtopic ?? null,
   };
 });
 
 export const demoWatchlist: WatchItem[] = [
-  { id: "w1", name: "Aurelia Labs", kind: "company", terms: ["Aurelia"], exclusions: [], discoverySourceId: null },
-  { id: "w2", name: "Hackathons", kind: "event", terms: ["hackathon", "fellowship"], exclusions: [], discoverySourceId: "s-opps" },
+  { id: "w1", name: "Aurelia Labs", kind: "company", terms: ["Aurelia"], exclusions: [], discoverySourceId: null, boost: false },
+  { id: "w2", name: "Paper Lanterns", kind: "topic", terms: ["Paper Lanterns"], exclusions: [], discoverySourceId: null, boost: false },
+  { id: "w3", name: "Warsaw", kind: "topic", terms: ["Warsaw"], exclusions: [], discoverySourceId: null, boost: true },
 ];
 
 export const demoPrefs: Preferences = {
@@ -79,7 +85,8 @@ export const demoPrefs: Preferences = {
   viewMode: "grid",
   categoryInterest: { ai: 2 },
   categoryCooldowns: {},
-  priorityTopics: ["Warsaw"],
+  language: "en",
+  onlyMyLanguage: false,
   lastSeenAt: DEMO_NOW,
   visitBaselineAt: new Date(Date.parse(DEMO_NOW) - 3 * 3_600_000).toISOString(),
 };
@@ -92,13 +99,13 @@ export const demoSources: SourceHealth[] = [
     lastAttemptAt: new Date(Date.parse(DEMO_NOW) - 20 * 60_000).toISOString(),
     lastSuccessAt: i === 7 ? new Date(Date.parse(DEMO_NOW) - 26 * 3_600_000).toISOString() : new Date(Date.parse(DEMO_NOW) - 20 * 60_000).toISOString(),
     lastError: i === 7 ? "HTTP 503 (demo example of a failing source)" : null, consecutiveFailures: i === 7 ? 2 : 0,
-    articleCount: demoArticleCount(s.id), language: s.lang,
+    articleCount: demoArticleCount(s.id), language: s.lang, subtopic: s.subtopic ?? null,
   })),
   {
     id: "s-unsupported", name: "Example Paywalled Daily", category: "world", adapter: "unsupported", feedUrl: null, siteUrl: null,
     status: "unsupported", statusNote: "Demo example: no public feed, and Brief never bypasses logins or paywalls.", isDiscovery: false,
     enabled: false, priority: 3, cooldownMinutes: null, lastAttemptAt: null, lastSuccessAt: null, lastError: null, consecutiveFailures: 0,
-    articleCount: 0, language: "en",
+    articleCount: 0, language: "en", subtopic: null,
   },
 ];
 

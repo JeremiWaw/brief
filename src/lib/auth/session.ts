@@ -36,28 +36,29 @@ export async function rateLimit(key: string, limit: number, windowSeconds: numbe
   return (row?.count ?? 0) <= limit;
 }
 
-export type LoginResult = { ok: true } | { ok: false; error: string };
+export type LoginError = "not_configured" | "rate_limited" | "invalid" | "session";
+export type LoginResult = { ok: true; userId: string } | { ok: false; error: LoginError };
 
 export async function login(emailRaw: string, password: string): Promise<LoginResult> {
   const cfg = ownerConfig();
-  if (!cfg) return { ok: false, error: "Sign-in is not configured on this server (BRIEF_OWNER_EMAIL / BRIEF_OWNER_PASSWORD_HASH)." };
+  if (!cfg) return { ok: false, error: "not_configured" };
   const ip = await clientIp();
   const ipOk = await rateLimit(`login:ip:${ip}`, 8, 15 * 60);
   const globalOk = await rateLimit(`login:global`, 30, 15 * 60);
-  if (!ipOk || !globalOk) return { ok: false, error: "Too many attempts. Try again in 15 minutes." };
+  if (!ipOk || !globalOk) return { ok: false, error: "rate_limited" };
 
   const email = emailRaw.trim().toLowerCase();
   // Always run the hash to keep timing uniform regardless of email match.
   const passOk = verifyPassword(password, cfg.hash);
   const emailOk = timingSafeEqualStr(email, cfg.email);
-  if (!passOk || !emailOk) return { ok: false, error: "Incorrect email or password." };
+  if (!passOk || !emailOk) return { ok: false, error: "invalid" };
 
   const user = await one<{ id: string; created: boolean }>(
     `insert into users(email) values ($1) on conflict (email) do update set email = excluded.email
      returning id, (xmax = 0) as created`,
     [email],
   );
-  if (!user) return { ok: false, error: "Could not create session." };
+  if (!user) return { ok: false, error: "session" };
   await seedOwner(user.id);
 
   const token = crypto.randomBytes(32).toString("base64url");
@@ -75,7 +76,7 @@ export async function login(emailRaw: string, password: string): Promise<LoginRe
     path: "/",
     maxAge: SESSION_DAYS * 86400,
   });
-  return { ok: true };
+  return { ok: true, userId: user.id };
 }
 
 export async function getSession(): Promise<SessionUser | null> {

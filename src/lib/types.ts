@@ -16,6 +16,11 @@ export type Article = {
   sortAt: string; // ISO
   storyKey: string;
   feedback?: -1 | 1 | null;
+  /** Sub-topic from the source (e.g. sports → nba); keyword detection fills the gap at render time. */
+  subtopic?: string | null;
+  /** Set when title/snippet were replaced by a cached AI translation into the reader's language. */
+  originalTitle?: string;
+  translatedFrom?: string;
 };
 
 export type RankedStory = Article & {
@@ -34,26 +39,42 @@ export type WatchItem = {
   terms: string[];
   exclusions: string[];
   discoverySourceId: string | null;
+  /** Boosted watches also raise matching stories in rankings (formerly "priority topics"). */
+  boost: boolean;
 };
 
-export type BriefItem = {
-  heading: string;
+export type RecapPeriod = "day" | "week";
+
+export type RecapLine = {
+  /** Line type key from topics.ts (e.g. result, transfer, release). */
+  type: string;
+  subtopic: string | null;
   text: string;
   articleIds: string[];
+  /** Extractive lines quote a headline; true when that headline is an AI translation. */
+  translated?: boolean;
 };
 
-export type BriefSection = { category: string; categoryName: string; items: BriefItem[] };
+export type RecapSection = { category: string; lines: RecapLine[]; mode: "ai" | "extractive" };
 
-export type DailyBrief = {
-  mode: "ai" | "extractive";
+export type Recap = {
+  period: RecapPeriod;
+  language: "pl" | "en";
+  mode: "ai" | "extractive" | "mixed";
   model: string | null;
   generatedAt: string;
-  readingMinutes: number;
-  intro: string;
-  sections: BriefSection[];
-  /** Articles referenced by the brief, keyed by id, for rendering citations. */
+  rangeStart: string;
+  rangeEnd: string;
+  /** Weekly only: the single biggest development. */
+  lead: { text: string; articleIds: string[] } | null;
+  sections: RecapSection[];
+  /** Articles referenced by the recap, keyed by id, for rendering citations. */
   evidence: Record<string, Pick<Article, "id" | "title" | "url" | "sourceName" | "language">>;
-  note?: string;
+  /** Days (YYYY-MM-DD, Europe/Warsaw) in the range with no fetched stories at all. */
+  gaps: string[];
+  readingMinutes: number;
+  /** Note codes rendered in the reader's language: short | ai | noAi | aiFailed | partial. */
+  notes: string[];
   aiPending?: boolean;
 };
 
@@ -62,7 +83,8 @@ export type Preferences = {
   viewMode: "grid" | "list";
   categoryInterest: Record<string, number>;
   categoryCooldowns: Record<string, number>;
-  priorityTopics: string[];
+  language: "pl" | "en";
+  onlyMyLanguage: boolean;
   lastSeenAt: string | null;
   visitBaselineAt: string | null;
 };
@@ -86,4 +108,5 @@ export type SourceHealth = {
   consecutiveFailures: number;
   articleCount: number;
   language: string | null;
+  subtopic: string | null;
 };

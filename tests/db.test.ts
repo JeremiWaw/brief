@@ -106,9 +106,36 @@ describe("owner isolation and retention", () => {
 
   it("watchlist matching is word-boundary and owner-scoped", async () => {
     const repo = await import("@/lib/repo");
-    const item = { id: "x", name: "Q", kind: "topic" as const, terms: ["quantum"], exclusions: [], discoverySourceId: null };
+    const item = { id: "x", name: "Q", kind: "topic" as const, terms: ["quantum"], exclusions: [], discoverySourceId: null, boost: false };
     expect((await repo.watchlistMatches(ownerA, item)).total).toBe(1);
     expect((await repo.watchlistMatches(ownerB, item)).total).toBe(0);
     expect((await repo.watchlistMatches(ownerA, { ...item, terms: ["quant"] })).total).toBe(0);
+  });
+
+  it("allows one watch per normalized name per owner", async () => {
+    await db.query(`insert into watchlist_items(owner_id, name, name_key, kind, terms) values ($1, 'Łódź', 'lodz', 'topic', '{lodz}')`, [ownerA]);
+    await expect(db.query(`insert into watchlist_items(owner_id, name, name_key, kind, terms) values ($1, 'lodz', 'lodz', 'topic', '{lodz}')`, [ownerA])).rejects.toThrow(/duplicate key/);
+    await db.query(`insert into watchlist_items(owner_id, name, name_key, kind, terms) values ($1, 'lodz', 'lodz', 'topic', '{lodz}')`, [ownerB]);
+  });
+});
+
+describe("catalog sync", () => {
+  it("adds entries newer than the owner's catalog version exactly once", async () => {
+    const { syncCatalog } = await import("@/lib/seed");
+    const { SOURCE_CATALOG } = await import("@/lib/catalog");
+    const added = SOURCE_CATALOG.filter((s) => (s.since ?? 1) > 1);
+    expect(added.length).toBeGreaterThan(10);
+    // Simulate an owner seeded before version 2 who never had the new sources.
+    await db.query(`update user_preferences set catalog_version = 1 where owner_id = $1`, [ownerB]);
+    await db.query(`delete from sources where owner_id = $1 and name = any($2::text[])`, [ownerB, added.map((s) => s.name)]);
+    await syncCatalog(ownerB);
+    const n = async () => (await db.one<{ n: number }>(`select count(*)::int n from sources where owner_id = $1 and name = any($2::text[])`, [ownerB, added.map((s) => s.name)]))!.n;
+    expect(await n()).toBe(added.length);
+    // A source the owner removes stays removed on later syncs.
+    await db.query(`delete from sources where owner_id = $1 and name = $2`, [ownerB, added[0].name]);
+    await syncCatalog(ownerB);
+    expect(await n()).toBe(added.length - 1);
+    const sports = await db.one<{ subtopic: string }>(`select subtopic from sources where owner_id = $1 and name = 'ESPN – NBA'`, [ownerB]);
+    expect(sports?.subtopic).toBe("nba");
   });
 });

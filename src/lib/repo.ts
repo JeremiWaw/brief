@@ -1,20 +1,25 @@
 import "server-only";
 import { query, one, json } from "./db";
-import type { Article, Category, DailyBrief, Preferences, RankedStory, SourceHealth, WatchItem } from "./types";
+import type { Article, Category, Preferences, RankedStory, Recap, RecapPeriod, SourceHealth, WatchItem } from "./types";
 import { cleanSnippet, normalizeForSearch } from "./text";
-import { briefInputHash, buildExtractiveBrief, selectBriefStories } from "./brief";
-import { generateAiBrief, aiAvailable } from "./ai/brief";
+import { buildExtractiveRecap, coverageGaps, recapInputHash, RECAP_WINDOW_HOURS, selectRecapStories } from "./recap";
+import { generateAiRecap } from "./ai/recap";
+import { aiConfigured } from "./ai/provider";
+import { applyTranslations, getTranslations } from "./ai/translate";
+import { CATEGORIES } from "./catalog";
+import { subtopicPattern } from "./topics";
+import type { Lang } from "./i18n";
 
 const ARTICLE_COLS = `
   a.id, a.title, a.snippet, a.url, a.image_url, a.author, a.source_id, s.name as source_name, s.priority as source_priority,
-  s.is_discovery, a.category_slug, a.language, a.published_at, a.fetched_at, a.sort_at, a.story_key, f.value as feedback`;
+  s.is_discovery, s.subtopic, a.category_slug, a.language, a.published_at, a.fetched_at, a.sort_at, a.story_key, f.value as feedback`;
 const ARTICLE_FROM = `
   from articles a join sources s on s.id = a.source_id
   left join article_feedback f on f.article_id = a.id and f.owner_id = a.owner_id`;
 
 type ArticleRow = {
   id: string; title: string; snippet: string; url: string; image_url: string | null; author: string | null;
-  source_id: string; source_name: string; source_priority: number; is_discovery: boolean; category_slug: string;
+  source_id: string; source_name: string; source_priority: number; is_discovery: boolean; subtopic: string | null; category_slug: string;
   language: string | null; published_at: Date | null; fetched_at: Date; sort_at: Date; story_key: string; feedback: number | null;
 };
 
@@ -25,17 +30,24 @@ function toArticle(r: ArticleRow): Article {
     category: r.category_slug, language: r.language,
     publishedAt: r.published_at ? new Date(r.published_at).toISOString() : null,
     fetchedAt: new Date(r.fetched_at).toISOString(), sortAt: new Date(r.sort_at).toISOString(),
-    storyKey: r.story_key, feedback: (r.feedback as -1 | 1 | null) ?? null,
+    storyKey: r.story_key, feedback: (r.feedback as -1 | 1 | null) ?? null, subtopic: r.subtopic,
   };
 }
 
-export async function getCategories(): Promise<Category[]> {
-  return query<Category>(`select slug, name from categories order by sort_order`);
+const CATEGORY_NAMES = new Map(CATEGORIES.map((c) => [c.slug, c]));
+
+/** Categories in display order with names in the reader's language. */
+export async function getCategories(lang: Lang): Promise<Category[]> {
+  const rows = await query<Category>(`select slug, name from categories order by sort_order`);
+  return rows.map((c) => {
+    const def = CATEGORY_NAMES.get(c.slug);
+    return { slug: c.slug, name: def ? (lang === "pl" ? def.namePl : def.name) : c.name };
+  });
 }
 
 type PrefRow = {
   theme: Preferences["theme"]; view_mode: Preferences["viewMode"]; category_interest: unknown; category_cooldowns: unknown;
-  priority_topics: string[]; last_seen_at: Date | null; visit_baseline_at: Date | null;
+  language: Lang; only_my_language: boolean; last_seen_at: Date | null; visit_baseline_at: Date | null;
 };
 
 function toPrefs(r: PrefRow | null): Preferences {
@@ -44,7 +56,8 @@ function toPrefs(r: PrefRow | null): Preferences {
     viewMode: r?.view_mode ?? "grid",
     categoryInterest: json<Record<string, number>>(r?.category_interest, {}),
     categoryCooldowns: json<Record<string, number>>(r?.category_cooldowns, {}),
-    priorityTopics: r?.priority_topics ?? [],
+    language: r?.language ?? "pl",
+    onlyMyLanguage: r?.only_my_language ?? false,
     lastSeenAt: r?.last_seen_at ? new Date(r.last_seen_at).toISOString() : null,
     visitBaselineAt: r?.visit_baseline_at ? new Date(r.visit_baseline_at).toISOString() : null,
   };
@@ -70,17 +83,28 @@ export async function touchVisit(ownerId: string): Promise<Preferences> {
   return toPrefs(r);
 }
 
-export async function recentArticles(ownerId: string, hours = 72, limit = 1500): Promise<Article[]> {
+/** SQL condition for the "only my language" preference (stories with an unknown language are kept). */
+function langClause(params: unknown[], onlyLang: string | null | undefined): string | null {
+  if (!onlyLang) return null;
+  params.push(onlyLang);
+  return `(a.language is null or a.language = $${params.length})`;
+}
+
+export async function recentArticles(ownerId: string, opts: { hours?: number; limit?: number; onlyLang?: string | null } = {}): Promise<Article[]> {
+  const params: unknown[] = [ownerId, opts.hours ?? 72, opts.limit ?? 1500];
+  const lang = langClause(params, opts.onlyLang);
   const rows = await query<ArticleRow>(
     `select ${ARTICLE_COLS} ${ARTICLE_FROM}
-     where a.owner_id = $1 and s.enabled and a.sort_at > now() - make_interval(hours => $2)
+     where a.owner_id = $1 and s.enabled and a.sort_at > now() - make_interval(hours => $2) ${lang ? `and ${lang}` : ""}
      order by a.sort_at desc limit $3`,
-    [ownerId, hours, limit],
+    params,
   );
   return rows.map(toArticle);
 }
 
-export type FeedQuery = { category?: string; sourceId?: string; limit?: number; before?: string };
+export type FeedQuery = {
+  category?: string; sourceId?: string; limit?: number; before?: string; topic?: string; fetchedAfter?: string; onlyLang?: string | null;
+};
 
 export async function feedArticles(ownerId: string, q: FeedQuery): Promise<Article[]> {
   const params: unknown[] = [ownerId];
@@ -88,6 +112,17 @@ export async function feedArticles(ownerId: string, q: FeedQuery): Promise<Artic
   if (q.category) { params.push(q.category); where.push(`a.category_slug = $${params.length}`); }
   if (q.sourceId) { params.push(q.sourceId); where.push(`a.source_id = $${params.length}`); }
   if (q.before) { params.push(q.before); where.push(`a.sort_at < $${params.length}`); }
+  if (q.fetchedAfter) {
+    params.push(q.fetchedAfter);
+    where.push(`s.enabled and a.fetched_at > $${params.length} and a.sort_at > $${params.length}::timestamptz - interval '12 hours'`);
+  }
+  const pattern = q.category && q.topic ? subtopicPattern(q.category, q.topic) : null;
+  if (pattern) {
+    params.push(q.topic, pattern);
+    where.push(`(s.subtopic = $${params.length - 1} or (s.subtopic is null and a.search_text ~ $${params.length}))`);
+  }
+  const lang = langClause(params, q.onlyLang);
+  if (lang) where.push(lang);
   params.push(q.limit ?? 60);
   const rows = await query<ArticleRow>(
     `select ${ARTICLE_COLS} ${ARTICLE_FROM} where ${where.join(" and ")} order by a.sort_at desc limit $${params.length}`,
@@ -100,7 +135,7 @@ function likeEscape(s: string) {
   return s.replace(/[\\%_]/g, (m) => "\\" + m);
 }
 
-export async function searchArticles(ownerId: string, text: string, filters: { category?: string; sourceId?: string }, limit = 80) {
+export async function searchArticles(ownerId: string, text: string, filters: { category?: string; sourceId?: string; onlyLang?: string | null }, limit = 80) {
   const tokens = normalizeForSearch(text).split(" ").filter((t) => t.length >= 2).slice(0, 8);
   if (!tokens.length) return { articles: [] as Article[], searched: 0 };
   const params: unknown[] = [ownerId];
@@ -111,6 +146,8 @@ export async function searchArticles(ownerId: string, text: string, filters: { c
   }
   if (filters.category) { params.push(filters.category); where.push(`a.category_slug = $${params.length}`); }
   if (filters.sourceId) { params.push(filters.sourceId); where.push(`a.source_id = $${params.length}`); }
+  const lang = langClause(params, filters.onlyLang);
+  if (lang) where.push(lang);
   params.push(limit);
   const rows = await query<ArticleRow>(
     `select ${ARTICLE_COLS} ${ARTICLE_FROM} where ${where.join(" and ")} order by a.sort_at desc limit $${params.length}`,
@@ -155,7 +192,7 @@ type SourceRow = {
   id: string; name: string; category_slug: string; adapter: string; feed_url: string | null; site_url: string | null;
   status: SourceHealth["status"]; status_note: string | null; is_discovery: boolean; enabled: boolean; priority: number;
   cooldown_minutes: number | null; last_attempt_at: Date | null; last_success_at: Date | null; last_error: string | null;
-  consecutive_failures: number; n: number; language: string | null;
+  consecutive_failures: number; n: number; language: string | null; subtopic: string | null;
 };
 
 const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
@@ -170,67 +207,81 @@ export async function listSources(ownerId: string): Promise<SourceHealth[]> {
     id: r.id, name: r.name, category: r.category_slug, adapter: r.adapter, feedUrl: r.feed_url, siteUrl: r.site_url,
     status: r.status, statusNote: r.status_note, isDiscovery: r.is_discovery, enabled: r.enabled, priority: r.priority,
     cooldownMinutes: r.cooldown_minutes, lastAttemptAt: iso(r.last_attempt_at), lastSuccessAt: iso(r.last_success_at),
-    lastError: r.last_error, consecutiveFailures: r.consecutive_failures, articleCount: r.n, language: r.language,
+    lastError: r.last_error, consecutiveFailures: r.consecutive_failures, articleCount: r.n, language: r.language, subtopic: r.subtopic,
   }));
 }
 
 export async function listWatchlist(ownerId: string): Promise<WatchItem[]> {
-  const rows = await query<{ id: string; name: string; kind: WatchItem["kind"]; terms: string[]; exclusions: string[]; discovery_source_id: string | null }>(
-    `select id, name, kind, terms, exclusions, discovery_source_id from watchlist_items where owner_id = $1 order by created_at`,
+  const rows = await query<{ id: string; name: string; kind: WatchItem["kind"]; terms: string[]; exclusions: string[]; discovery_source_id: string | null; boost: boolean }>(
+    `select id, name, kind, terms, exclusions, discovery_source_id, boost from watchlist_items where owner_id = $1 order by created_at`,
     [ownerId],
   );
-  return rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, terms: r.terms, exclusions: r.exclusions, discoverySourceId: r.discovery_source_id }));
+  return rows.map((r) => ({
+    id: r.id, name: r.name, kind: r.kind, terms: r.terms, exclusions: r.exclusions, discoverySourceId: r.discovery_source_id, boost: r.boost,
+  }));
 }
 
-/** Daily Brief cached by content version (hash of the selected evidence). AI if configured and within budget, else extractive. */
-export async function getDailyBrief(
-  ownerId: string, ranked: RankedStory[], categories: Category[], now: Date, opts: { generateAi: boolean },
-): Promise<DailyBrief & { aiPending?: boolean }> {
-  const stories = selectBriefStories(ranked, now);
-  const wantAi = aiAvailable() && stories.length >= 3;
-  const cachedBrief = async (mode: "ai" | "extractive") => {
-    const row = await one<{ content: unknown }>(
-      `select content from daily_briefs where owner_id = $1 and input_hash = $2 and mode = $3`,
-      [ownerId, briefInputHash(stories, mode), mode],
-    );
-    return row ? json<DailyBrief | null>(row.content, null) : null;
-  };
+/** How long a generated AI recap is reused before new stories justify spending another request. */
+const AI_REUSE_MINUTES: Record<RecapPeriod, number> = { day: 120, week: 720 };
+/** After an AI failure, don't retry for this long (keeps the free budget from draining on every page view). */
+const AI_RETRY_MINUTES = 30;
 
-  if (wantAi) {
-    const cached = await cachedBrief("ai");
-    if (cached) return cached;
-    if (!opts.generateAi) {
-      // Render instantly from the extractive digest; the client requests AI generation separately.
-      const ex = (await cachedBrief("extractive")) ?? buildExtractiveBrief(stories, categories, now);
-      return { ...ex, aiPending: true, note: [ex.note, "Preparing AI digest…"].filter(Boolean).join(" ") };
-    }
-    const ai = await generateAiBrief(ownerId, stories, categories, now);
-    if (ai.ok) {
-      await storeBrief(ownerId, briefInputHash(stories, "ai"), "ai", ai.brief, now);
-      return ai.brief;
-    }
-  }
-
-  let brief = await cachedBrief("extractive");
-  if (!brief) {
-    brief = buildExtractiveBrief(stories, categories, now);
-    if (stories.length) await storeBrief(ownerId, briefInputHash(stories, "extractive"), "extractive", brief, now);
-  }
-  // Availability notes depend on current config, so they are applied at read time, never cached.
-  const availability = wantAi
-    ? "AI digest unavailable right now (provider error or daily budget reached), so this is an extractive digest."
-    : !aiAvailable()
-      ? "AI is not configured, so this is an extractive digest of publisher headlines and snippets."
-      : undefined;
-  return { ...brief, note: [brief.note, availability].filter(Boolean).join(" ") || undefined };
-}
-
-async function storeBrief(ownerId: string, hash: string, mode: string, brief: DailyBrief, now: Date) {
-  await query(
-    `insert into daily_briefs(owner_id, brief_date, input_hash, mode, model, content) values ($1, $2::date, $3, $4, $5, $6::jsonb)
-     on conflict (owner_id, input_hash, mode) do nothing`,
-    [ownerId, now.toISOString().slice(0, 10), hash, mode, brief.model, JSON.stringify(brief)],
+async function fetchedDays(ownerId: string, since: Date): Promise<Set<string>> {
+  const rows = await query<{ d: string }>(
+    `select distinct to_char(fetched_at at time zone 'Europe/Warsaw', 'YYYY-MM-DD') d from articles where owner_id = $1 and fetched_at > $2`,
+    [ownerId, since.toISOString()],
   );
+  return new Set(rows.map((r) => r.d));
+}
+
+/**
+ * Daily or weekly recap in the reader's language. Without AI (or over budget) it is an extractive list of publisher
+ * headlines per category. With AI, the cached recap is served if recent; otherwise the page renders the extractive
+ * version immediately and the client asks /api/ai to generate (generateAi: true).
+ */
+export async function getRecap(
+  ownerId: string, ranked: RankedStory[], categories: Category[], now: Date,
+  opts: { period: RecapPeriod; lang: Lang; generateAi: boolean },
+): Promise<Recap> {
+  const { period, lang } = opts;
+  const groups = selectRecapStories(ranked, categories, now, period);
+  const start = new Date(now.getTime() - RECAP_WINDOW_HOURS[period] * 3_600_000);
+  const gaps = period === "week" ? coverageGaps(await fetchedDays(ownerId, start), start, now) : [];
+  const base = buildExtractiveRecap({ groups, period, lang, now, gaps });
+  const storyCount = [...groups.values()].reduce((n, l) => n + l.length, 0);
+  if (!aiConfigured()) return { ...base, notes: storyCount ? [...base.notes, "noAi"] : base.notes };
+  if (storyCount < 3) return base;
+
+  const hash = recapInputHash(groups, period, lang);
+  const cached = await one<{ content: unknown; mode: string }>(
+    `select content, mode from daily_briefs
+     where owner_id = $1 and period = $2 and language = $3
+       and ((mode = 'ai' and (input_hash = $4 or created_at > now() - make_interval(mins => $5)))
+         or (mode = 'extractive' and input_hash = $4 and created_at > now() - make_interval(mins => $6)))
+     order by (mode = 'ai') desc, created_at desc limit 1`,
+    [ownerId, period, lang, hash, AI_REUSE_MINUTES[period], AI_RETRY_MINUTES],
+  );
+  if (cached?.mode === "ai") {
+    const recap = json<Recap | null>(cached.content, null);
+    if (recap) return { ...recap, gaps };
+  }
+  if (cached?.mode === "extractive") return { ...base, notes: [...base.notes, "aiFailed"] };
+  if (!opts.generateAi) return { ...base, aiPending: true };
+
+  const ai = await generateAiRecap(ownerId, { groups, categories, period, lang, base });
+  await query(
+    `insert into daily_briefs(owner_id, brief_date, input_hash, mode, model, content, period, language)
+     values ($1, $2::date, $3, $4, $5, $6::jsonb, $7, $8) on conflict (owner_id, input_hash, mode) do nothing`,
+    [ownerId, now.toISOString().slice(0, 10), hash, ai.ok ? "ai" : "extractive", ai.ok ? ai.recap.model : null, JSON.stringify(ai.ok ? ai.recap : base), period, lang],
+  );
+  return ai.ok ? ai.recap : { ...base, notes: [...base.notes, "aiFailed"] };
+}
+
+/** Swaps in cached AI translations for stories in another language (originals stay on the article page). */
+export async function localize<T extends Article>(ownerId: string, list: T[], lang: Lang): Promise<T[]> {
+  const ids = list.filter((a) => a.language && a.language !== lang).map((a) => a.id);
+  if (!ids.length) return list;
+  return applyTranslations(list, await getTranslations(ownerId, ids, lang));
 }
 
 function pgRegexEscape(s: string) {

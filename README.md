@@ -1,17 +1,21 @@
 # Brief
 
 A calm, private morning news hub: one place to read the stories that matter to you without visiting dozens of sites or using
-social media. Apple News–inspired layout — a Daily Brief first, an editorial magazine below — built for one private owner, plus an
+social media. Apple News–inspired layout — a compact recap first, an editorial magazine below — built for one private owner, plus an
 isolated public demo with fictional stories.
 
-- **Today**: date and greeting, refresh status, *since your last visit*, Daily Brief (AI or clearly labeled extractive digest),
-  Top Stories, Watchlist updates and per-category sections.
+- **Today**: date and greeting, refresh status, *N new since your last visit* (links to them), a compact daily recap, Top Stories
+  and one line per watch with new matches.
+- **Recap**: daily and weekly recaps per category in a scannable format (Sports: results, transfers, standings; Music: releases,
+  videos, promotion; Business: deals, companies, markets…), AI-written when available, otherwise a clearly labeled headline list.
+- **Polish / English**: Polish by default; applies to the interface, recaps and AI summaries. Other-language headlines are
+  AI-translated (marked) when AI is available, otherwise badged; optionally hidden.
 - **Feed**: unified or per-category, source filter, newest/most-relevant sort, grid/list view, near-duplicate stories grouped with
   “also covered by” links.
 - **Watchlist**: topics, companies, products and events matched on whole words (diacritic-insensitive) across all stored stories,
-  with optional discovery via a Google News query.
+  optional “boost in rankings”, and optional discovery via a Google News query.
 - **Search**: over stored stories only (last 30 days); it never claims to search the web.
-- **Sources**: 29 validated feeds out of the box (see [SOURCE_STATUS.md](SOURCE_STATUS.md)), add any site/feed/YouTube channel/
+- **Sources**: 49 validated feeds out of the box, across 11 categories incl. Sports and Music (see [SOURCE_STATUS.md](SOURCE_STATUS.md)), add any site/feed/YouTube channel/
   GitHub repo/Steam game by URL, per-source health, priority, category, enable/disable.
 - **Refresh on demand only**: when you open Brief or press Refresh. The server enforces per-category cooldowns (configurable)
   identically across devices. No cron, no background polling.
@@ -67,7 +71,7 @@ and requires prepared statements to be off (Brief sets `prepare: false`).
    - `DATABASE_URL` – the pooler URI from step 1
    - `BRIEF_OWNER_EMAIL` – your email
    - `BRIEF_OWNER_PASSWORD_HASH` – output of `npm run hash-password`
-   - optional `GROQ_API_KEY`, `GROQ_MODEL` (default `openai/gpt-oss-20b`), `AI_DAILY_REQUEST_LIMIT`, `AI_DAILY_TOKEN_LIMIT`
+   - optional `GROQ_API_KEY`, `GROQ_MODEL` (default `openai/gpt-oss-20b`), `AI_DAILY_REQUEST_LIMIT` (default 80), `AI_DAILY_TOKEN_LIMIT` (default 150000)
 3. Deploy, open `https://<project>.vercel.app`, sign in. The schema is created on first request.
    Do **not** enable paid add-ons or Pro trials; Brief needs none.
 
@@ -92,7 +96,8 @@ Server components ──▶ repo.ts (owner-scoped SQL) ──▶ rank.ts (recenc
 - `src/lib/feeds/` – RSS/Atom parsing (entity declarations refused), adapters (RSS, Google News query, YouTube, GitHub releases,
   Steam), feed autodiscovery for *Add source*.
 - `src/lib/ingest/` – cooldown/backoff policy (pure), leases, clustering, retention cleanup (30 days, run during refresh, at most hourly).
-- `src/lib/brief.ts`, `src/lib/ai/` – extractive digest; optional AI digest and per-article summary in the article's language.
+- `src/lib/recap.ts`, `src/lib/topics.ts`, `src/lib/ai/` – daily/weekly recaps (extractive or AI), category line types and sub-topics, headline translation, per-article summary in the reader's language.
+- `src/lib/i18n.ts` – all interface strings in Polish and English.
 - `src/lib/auth/` – single-owner allowlist from env, scrypt, DB sessions (SHA-256 of a random token in an HttpOnly cookie), login rate
   limiting, same-origin checks on API POSTs; server actions and pages re-check the session.
 - `src/demo/` + `src/app/demo/` – static fictional fixtures; imports no database, auth, refresh or AI code.
@@ -106,7 +111,8 @@ Server components ──▶ repo.ts (owner-scoped SQL) ──▶ rank.ts (recenc
   AI summaries are explicitly based on headline + snippet only.
 - AI is optional and limited by the Groq free tier (`openai/gpt-oss-20b`: about 100 requests and 200K tokens per day at the time of
   checking); Brief caps its own usage below that and falls back to the extractive digest.
-- Mixed-language digests are written in English (provisional default); per-article summaries use the article's language.
+- Without AI, recaps list publisher headlines (typed by keyword rules) and other-language headlines keep their language with a badge.
+- Sports standings/scores appear only when a headline states them; there is no sports data API.
 - Single owner by design. There is no sign-up, password reset or multi-user support; change the password by replacing the env hash.
 - Not implemented (P1/P2): reader/focus mode, adaptive recommendations beyond simple feedback weighting, automatic AI
   categorization, website monitoring, Reddit/Facebook/X/newsletter ingestion, multi-source synthesis, change detection, translation.

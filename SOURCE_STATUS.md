@@ -8,6 +8,27 @@ Summary: **29 working feeds** (26 official publisher feeds incl. 2 YouTube chann
 discovery queries), **6 unsupported** candidates (kept visible as unsupported in Settings), and **3 adapters that need user configuration**
 (Steam game IDs, GitHub repos, PubMed queries — no preferences invented).
 
+**Added 2026-12-16 (owner revision)** — validated the same way; enabled by default, remove any in Settings:
+
+| Category | Source | Status | Endpoint | Sample |
+|---|---|---|---|---|
+| Sports (football) | BBC Sport – Football | **Working** | `https://feeds.bbci.co.uk/sport/football/rss.xml` | 74 items |
+| Sports (NBA) | ESPN – NBA | **Working** | `https://www.espn.com/espn/rss/nba/news` | 16 items, no images |
+| Sports (NHL) | ESPN – NHL | **Working** | `https://www.espn.com/espn/rss/nhl/news` | 13 items, no images |
+| Sports (MMA) | MMA Fighting | **Working** | `https://www.mmafighting.com/rss/index.xml` | 10 items |
+| Sports | Sport.pl · WP SportoweFakty · Przegląd Sportowy | **Working** | `sport.pl/pub/rss/sport.xml` · `sportowefakty.wp.pl/rss.xml` · `przegladsportowy.onet.pl/.feed` | 15 · 30 · 20 items |
+| Sports | NHL.com · MMA Junkie · Meczyki | Unsupported | no feed · HTTP 402 · no feed | – |
+| Music | Pitchfork News · Pitchfork Album reviews · Stereogum · NME · Consequence | **Working** | see `src/lib/catalog.ts` | 30 · 29 · 40 (titles only) · 10 · 15 items |
+| Music | Glamrap · Popkiller (PL) | **Working** | `glamrap.pl/feed/` · `popkiller.pl/rss.xml` | 10 · 10 items |
+| Music | Rolling Stone – Music | Working, not added | `rollingstone.com/music/feed/` | 10 items |
+| Business | BBC Business · Guardian Business · CNBC · TechCrunch Startups | **Working** | see `src/lib/catalog.ts` | 51 · 40 · 30 · 20 items |
+| Business | Business Insider Polska · Money.pl · Puls Biznesu | **Working** | `businessinsider.com.pl/.feed` · `money.pl/rss/` · `pb.pl/rss/najnowsze.xml` | 20 · 15 · 60 items |
+| Business | Bankier.pl | Not added | `bankier.pl/rss/wiadomosci.xml` | newest item a week old |
+
+Career & Opportunities was retired (Devpost, Luma, YC Work at a Startup, Opportunities via Google News removed); Y Combinator moved to Business.
+
+### Original catalog (2026-12-16)
+
 | Category | Source | Status | Endpoint tested | Sample | Notes |
 |---|---|---|---|---|---|
 | AI & Technology | OpenAI | **Working** | `https://openai.com/news/rss.xml` | 1472 items, 0 with images | Full-archive feed; Brief keeps the newest 60 items within 30 days. |

@@ -13,7 +13,7 @@ for (const [name, viewport, scheme] of [["desktop", { width: 1440, height: 1000 
   const page = await ctx.newPage();
   page.on("request", (r) => { if (new URL(r.url()).pathname.startsWith("/api/")) apiCalls.push(r.url()); });
   page.on("pageerror", (e) => errors.push(e.message));
-  for (const p of ["/demo", "/demo/feed?category=ai", "/demo/article/a8", "/demo/watchlist", "/demo/search?q=warsaw", "/demo/settings", "/demo/categories"]) {
+  for (const p of ["/demo", "/demo/recap", "/demo/recap?period=week", "/demo/feed?category=sports&topic=nba", "/demo/feed?category=ai", "/demo/article/a8", "/demo/watchlist", "/demo/search?q=warsaw", "/demo/settings", "/demo/categories"]) {
     const res = await page.goto(base + p, { waitUntil: "networkidle" });
     check(res.status() === 200 && page.url().includes("/demo"), `${name} ${p} loads without login`);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -29,7 +29,7 @@ for (const p of ["/", "/feed", "/settings", "/article/00000000-0000-0000-0000-00
   const r = await fetch(base + p, { redirect: "manual" });
   check(r.status === 307 && (r.headers.get("location") ?? "").endsWith("/login"), `anon ${p} redirected to login`);
 }
-for (const p of ["/api/refresh", "/api/brief"]) {
+for (const p of ["/api/refresh", "/api/ai"]) {
   const r = await fetch(base + p, { method: "POST", headers: { "content-type": "application/json", origin: base }, body: '{"trigger":"manual"}' });
   check(r.status === 401, `anon POST ${p} → 401`);
   const r2 = await fetch(base + p, { method: "POST", headers: { cookie: "brief_session=forged-token-value", origin: base, "content-type": "application/json" }, body: '{"trigger":"manual"}' });

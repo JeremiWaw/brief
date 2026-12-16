@@ -2,15 +2,17 @@ import { Shell } from "@/components/shell";
 import { RefreshController } from "@/components/refresh-controller";
 import { ThemeSync } from "@/components/theme-sync";
 import { requireUser } from "@/lib/auth/session";
-import { getCategories, getPreferences, lastSuccessfulRefresh } from "@/lib/repo";
+import { getCategories, lastSuccessfulRefresh } from "@/lib/repo";
+import { getOwnerPrefs } from "@/lib/i18n-server";
 
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
-  const [categories, prefs, lastRefresh] = await Promise.all([getCategories(), getPreferences(user.id), lastSuccessfulRefresh(user.id)]);
+  const prefs = await getOwnerPrefs(user.id);
+  const [categories, lastRefresh] = await Promise.all([getCategories(prefs.language), lastSuccessfulRefresh(user.id)]);
   return (
-    <Shell base="" categories={categories} topRight={<RefreshController lastRefresh={lastRefresh} />}>
+    <Shell base="" categories={categories} lang={prefs.language} topRight={<RefreshController lastRefresh={lastRefresh} lang={prefs.language} />}>
       <ThemeSync theme={prefs.theme} />
       {children}
     </Shell>

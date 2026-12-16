@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/session";
 import { query, one } from "@/lib/db";
@@ -8,6 +9,9 @@ import { discoverFeed } from "@/lib/feeds/discover";
 import { feedUrlFor } from "@/lib/feeds/adapters";
 import { CATEGORIES, WATCHLIST_DISCOVERY_COOLDOWN_MINUTES } from "@/lib/catalog";
 import { generateArticleSummary } from "@/lib/ai/summary";
+import { currentLang } from "@/lib/i18n-server";
+import { LANG_COOKIE, tr } from "@/lib/i18n";
+import { guessLanguage, normalizeForSearch } from "@/lib/text";
 
 export type ActionState = { ok?: string; error?: string } | null;
 
@@ -34,6 +38,20 @@ export async function setViewMode(mode: string) {
   revalidatePath("/feed");
 }
 
+export async function setLanguage(lang: string) {
+  const user = await requireUser();
+  const l = z.enum(["pl", "en"]).parse(lang);
+  await query(`update user_preferences set language = $2, updated_at = now() where owner_id = $1`, [user.id, l]);
+  (await cookies()).set(LANG_COOKIE, l, { path: "/", sameSite: "lax", maxAge: 400 * 86400, secure: process.env.NODE_ENV === "production" });
+  revalidatePath("/", "layout");
+}
+
+export async function setOnlyMyLanguage(on: boolean) {
+  const user = await requireUser();
+  await query(`update user_preferences set only_my_language = $2, updated_at = now() where owner_id = $1`, [user.id, z.boolean().parse(on)]);
+  revalidatePath("/", "layout");
+}
+
 export async function saveInterests(_prev: ActionState, form: FormData): Promise<ActionState> {
   const user = await requireUser();
   const interest: Record<string, number> = {};
@@ -44,25 +62,25 @@ export async function saveInterests(_prev: ActionState, form: FormData): Promise
     const cd = Number(form.get(`cooldown:${c.slug}`) ?? 0);
     if (Number.isFinite(cd) && cd >= 15 && cd <= 10080 && cd !== c.cooldownMinutes) cooldowns[c.slug] = Math.round(cd);
   }
-  const topics = splitTerms(String(form.get("priorityTopics") ?? ""));
   await query(
-    `update user_preferences set category_interest = $2::jsonb, category_cooldowns = $3::jsonb, priority_topics = $4::text[], updated_at = now() where owner_id = $1`,
-    [user.id, JSON.stringify(interest), JSON.stringify(cooldowns), topics],
+    `update user_preferences set category_interest = $2::jsonb, category_cooldowns = $3::jsonb, updated_at = now() where owner_id = $1`,
+    [user.id, JSON.stringify(interest), JSON.stringify(cooldowns)],
   );
   revalidatePath("/", "layout");
-  return { ok: "Preferences saved." };
+  return { ok: tr(await currentLang()).settings.saved };
 }
 
 // ---------- Sources ----------
 
 export async function addSource(_prev: ActionState, form: FormData): Promise<ActionState> {
   const user = await requireUser();
+  const t = tr(await currentLang()).settings;
   const input = String(form.get("url") ?? "").trim().slice(0, 500);
   const cat = categorySlug.safeParse(form.get("category"));
-  if (!input) return { error: "Enter a site URL, feed URL, YouTube channel, GitHub repo (owner/repo) or Steam app URL." };
-  if (!cat.success) return { error: "Choose a category." };
+  if (!input) return { error: t.errUrl };
+  if (!cat.success) return { error: t.errCategory };
   const count = await one<{ n: number }>(`select count(*)::int n from sources where owner_id = $1`, [user.id]);
-  if ((count?.n ?? 0) >= 150) return { error: "Source limit reached (150)." };
+  if ((count?.n ?? 0) >= 150) return { error: t.errLimit };
   let found;
   try {
     found = await discoverFeed(input);
@@ -70,14 +88,16 @@ export async function addSource(_prev: ActionState, form: FormData): Promise<Act
     return { error: (e as Error).message.slice(0, 200) };
   }
   const name = String(form.get("name") ?? "").trim().slice(0, 80) || found.title || new URL(found.feedUrl).hostname;
+  // Feeds often omit <language>; the language drives translation and the "only my language" filter, so guess it.
+  const language = found.language ?? guessLanguage(found.sampleTitles);
   const res = await one<{ id: string }>(
     `insert into sources(owner_id, name, category_slug, adapter, config, feed_url, site_url, language, priority)
      values ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,3) on conflict do nothing returning id`,
-    [user.id, name, cat.data, found.adapter, JSON.stringify(found.config), found.feedUrl, found.siteUrl, found.language],
+    [user.id, name, cat.data, found.adapter, JSON.stringify(found.config), found.feedUrl, found.siteUrl, language],
   );
-  if (!res) return { error: "That feed is already in your sources." };
+  if (!res) return { error: t.errExists };
   revalidatePath("/settings");
-  return { ok: `Added “${name}” (${found.itemCount} items found). It will be fetched on the next refresh.` };
+  return { ok: t.added(name, found.itemCount) };
 }
 
 export async function updateSource(form: FormData) {
@@ -128,33 +148,48 @@ const watchSchema = z.object({
   terms: z.string().max(1000),
   exclusions: z.string().max(1000).optional().default(""),
   discovery: z.string().optional(),
+  boost: z.string().optional(),
   category: z.string().optional(),
 });
 
+/** One watch per name, ignoring case, spacing and Polish diacritics ("Łódź" = "lodz"). */
+function watchNameKey(name: string) {
+  return normalizeForSearch(name) || name.trim().toLowerCase();
+}
+
 export async function saveWatch(_prev: ActionState, form: FormData): Promise<ActionState> {
   const user = await requireUser();
+  const t = tr(await currentLang()).watch;
   const parsed = watchSchema.safeParse(Object.fromEntries(form.entries()));
-  if (!parsed.success) return { error: "Give the watch a name and type." };
+  if (!parsed.success) return { error: t.errName };
   const d = parsed.data;
   const terms = splitTerms(d.terms || d.name);
-  if (!terms.length) return { error: "Add at least one search term (2+ characters)." };
+  if (!terms.length) return { error: t.errTerms };
   const exclusions = splitTerms(d.exclusions);
+  const boost = d.boost === "on";
+  const nameKey = watchNameKey(d.name);
   const id = form.get("id") ? uuid.parse(form.get("id")) : null;
   const count = await one<{ n: number }>(`select count(*)::int n from watchlist_items where owner_id = $1`, [user.id]);
-  if (!id && (count?.n ?? 0) >= 50) return { error: "Watchlist limit reached (50)." };
+  if (!id && (count?.n ?? 0) >= 50) return { error: t.errLimit };
+  const clash = await one(`select 1 from watchlist_items where owner_id = $1 and name_key = $2 and ($3::uuid is null or id <> $3)`, [user.id, nameKey, id]);
+  if (clash) return { error: t.errDuplicate };
 
   let watchId = id;
   if (id) {
     await query(
-      `update watchlist_items set name = $3, kind = $4, terms = $5::text[], exclusions = $6::text[], updated_at = now() where id = $1 and owner_id = $2`,
-      [id, user.id, d.name, d.kind, terms, exclusions],
+      `update watchlist_items set name = $3, name_key = $4, kind = $5, terms = $6::text[], exclusions = $7::text[], boost = $8, updated_at = now()
+       where id = $1 and owner_id = $2`,
+      [id, user.id, d.name, nameKey, d.kind, terms, exclusions, boost],
     );
   } else {
+    // The unique (owner, name_key) index also guards against a double submit racing past the check above.
     const row = await one<{ id: string }>(
-      `insert into watchlist_items(owner_id, name, kind, terms, exclusions) values ($1,$2,$3,$4::text[],$5::text[]) returning id`,
-      [user.id, d.name, d.kind, terms, exclusions],
+      `insert into watchlist_items(owner_id, name, name_key, kind, terms, exclusions, boost) values ($1,$2,$3,$4,$5::text[],$6::text[],$7)
+       on conflict (owner_id, name_key) do nothing returning id`,
+      [user.id, d.name, nameKey, d.kind, terms, exclusions, boost],
     );
-    watchId = row!.id;
+    if (!row) return { error: t.errDuplicate };
+    watchId = row.id;
   }
 
   // Optional discovery beyond fixed sources: a Google News query feed for the watch terms.
@@ -183,7 +218,7 @@ export async function saveWatch(_prev: ActionState, form: FormData): Promise<Act
   }
 
   revalidatePath("/", "layout");
-  return { ok: id ? "Watch updated." : "Watch added." };
+  return { ok: id ? t.updated : t.added };
 }
 
 export async function deleteWatch(form: FormData) {
@@ -211,7 +246,10 @@ export async function setFeedback(articleId: string, value: -1 | 0 | 1) {
 
 export async function summarizeArticle(articleId: string): Promise<{ error?: string }> {
   const user = await requireUser();
-  const res = await generateArticleSummary(user.id, uuid.parse(articleId));
+  const lang = await currentLang();
+  const res = await generateArticleSummary(user.id, uuid.parse(articleId), lang);
   revalidatePath(`/article/${articleId}`);
-  return res.ok ? {} : { error: res.error };
+  if (res.ok) return {};
+  const t = tr(lang).article;
+  return { error: res.error.startsWith("Not enough") ? t.notEnough : t.aiFailed };
 }

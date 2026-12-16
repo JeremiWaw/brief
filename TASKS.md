@@ -20,5 +20,13 @@ Status legend: [x] done and verified · [~] partially done · [ ] not done. Deta
 - [~] Verify production deployment and free-tier configuration; README setup, architecture and limitations. (README complete; deployment pending credentials.)
 - [x] Report actual feature status and source coverage; defer unsupported integrations and remaining P1/P2. (PROGRESS.md, SOURCE_STATUS.md, README limitations.)
 
+## Dec 16 — owner review revision (see PROGRESS.md “Revision 2026-12-16”)
+- [x] Watchlist duplicates: removed test data, unique watch names, test cleans up after itself; Today shows one line per watch with new matches.
+- [x] Today simplified: per-category sections removed; recap, Top Stories, watch updates, link to All stories; “N new since last visit” links to those stories.
+- [x] Categories: Sports (MMA/NBA/NHL/football sub-topics) and Music added, Business replaces Startups & Business and Career; 21 validated sources added.
+- [x] Daily + weekly recaps with per-category line types; extractive without AI, AI path tested with a stubbed provider only.
+- [x] Polish/English switch (Polish default) for interface, recaps and summaries; headline translation (AI, cached, marked) with language-badge fallback; optional “only my language” filter.
+- [ ] Exercise AI recaps/translation against the real Groq API (needs key) and check Polish output quality.
+
 ## Definition of done
 Working private app on phone and laptop, real validated source data, useful morning digest, watchlist and search, isolated public demo, no paid dependencies, reproducible setup and explicit limitations. Credentials and deployment access may require user action. No mock data in private production mode.

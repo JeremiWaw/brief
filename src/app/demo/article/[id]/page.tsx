@@ -12,6 +12,6 @@ export default async function DemoArticle({ params }: PageProps<"/demo/article/[
   if (!data) notFound();
   return (
     <ArticleView {...data} categoryName={demoCategories.find((c) => c.slug === data.article.category)?.name ?? ""}
-      now={DEMO_NOW} base="/demo" summary={null} aiState="demo" />
+      now={DEMO_NOW} base="/demo" lang="en" summary={null} aiState="demo" />
   );
 }

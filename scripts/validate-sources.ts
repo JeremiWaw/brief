@@ -44,6 +44,33 @@ const candidates: Record<string, string[]> = {
   "Reuters via Google News": [
     "https://news.google.com/rss/search?q=" + encodeURIComponent("site:reuters.com world when:2d") + "&hl=en-US&gl=US&ceid=US:en",
   ],
+  // Sports, Music, Business (added 2026-12-16)
+  "BBC Sport – Football": ["https://feeds.bbci.co.uk/sport/football/rss.xml"],
+  "ESPN – NBA": ["https://www.espn.com/espn/rss/nba/news"],
+  "ESPN – NHL": ["https://www.espn.com/espn/rss/nhl/news"],
+  "NHL.com": ["https://www.nhl.com/rss/news.xml", "https://www.nhl.com/news"],
+  "MMA Fighting": ["https://www.mmafighting.com/rss/current", "https://www.mmafighting.com/rss/index.xml"],
+  "MMA Junkie": ["https://mmajunkie.usatoday.com/feed"],
+  "Przegląd Sportowy": ["https://www.przegladsportowy.pl/rss.xml", "https://przegladsportowy.onet.pl/.feed", "https://przegladsportowy.onet.pl"],
+  "Sport.pl": ["https://www.sport.pl/pub/rss/sport.xml", "https://www.sport.pl/sport/0,0.html"],
+  "WP SportoweFakty": ["https://sportowefakty.wp.pl/rss.xml", "https://sportowefakty.wp.pl/"],
+  "Meczyki": ["https://www.meczyki.pl/rss.xml", "https://www.meczyki.pl/"],
+  "Pitchfork – News": ["https://pitchfork.com/feed/feed-news/rss", "https://pitchfork.com/rss/news/"],
+  "Pitchfork – Album reviews": ["https://pitchfork.com/feed/feed-album-reviews/rss", "https://pitchfork.com/rss/reviews/albums/"],
+  "Stereogum": ["https://www.stereogum.com/feed/"],
+  "NME": ["https://www.nme.com/feed", "https://www.nme.com/news/music/feed"],
+  "Consequence": ["https://consequence.net/feed/"],
+  "Rolling Stone – Music": ["https://www.rollingstone.com/music/feed/"],
+  "Glamrap": ["https://glamrap.pl/feed/"],
+  "Popkiller": ["https://popkiller.pl/rss.xml", "https://popkiller.pl/feed"],
+  "BBC News – Business": ["https://feeds.bbci.co.uk/news/business/rss.xml"],
+  "The Guardian – Business": ["https://www.theguardian.com/business/rss"],
+  "CNBC – Top News": ["https://www.cnbc.com/id/100003114/device/rss/rss.html"],
+  "TechCrunch – Startups": ["https://techcrunch.com/category/startups/feed/"],
+  "Bankier.pl": ["https://www.bankier.pl/rss/wiadomosci.xml"],
+  "Business Insider Polska": ["https://businessinsider.com.pl/.feed", "https://businessinsider.com.pl/"],
+  "Money.pl": ["https://www.money.pl/rss/", "https://www.money.pl/rss/rss.xml"],
+  "Puls Biznesu": ["https://www.pb.pl/rss/najnowsze.xml", "https://www.pb.pl/"],
   "Anthropic via Google News": [
     "https://news.google.com/rss/search?q=" + encodeURIComponent('Anthropic Claude when:7d') + "&hl=en-US&gl=US&ceid=US:en",
   ],
@@ -71,9 +98,13 @@ async function probe(url: string) {
   }
 }
 
+// Optional: `-- --only "Name A,Name B"` probes a subset.
+const onlyIdx = process.argv.indexOf("--only");
+const only = onlyIdx > 0 ? new Set(process.argv[onlyIdx + 1].split(",").map((s) => s.trim())) : null;
+
 const out: Record<string, unknown[]> = {};
 await Promise.all(
-  Object.entries(candidates).map(async ([name, urls]) => {
+  Object.entries(candidates).filter(([name]) => !only || only.has(name)).map(async ([name, urls]) => {
     out[name] = [];
     for (const u of urls) {
       const res = await probe(u);

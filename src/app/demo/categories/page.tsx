@@ -10,5 +10,5 @@ export default function DemoCategories() {
     c.total++;
     if (Date.parse(DEMO_NOW) - Date.parse(a.sortAt) < 86_400_000) c.recent++;
   }
-  return <CategoriesView categories={demoCategories} counts={counts} base="/demo" />;
+  return <CategoriesView categories={demoCategories} counts={counts} base="/demo" lang="en" />;
 }

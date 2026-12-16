@@ -1,23 +1,29 @@
 import { SettingsView } from "@/components/settings-view";
 import { requireUser } from "@/lib/auth/session";
-import { getCategories, getPreferences, listSources } from "@/lib/repo";
+import { getCategories, listSources } from "@/lib/repo";
 import { aiConfigured, aiModel, aiUsageToday } from "@/lib/ai/provider";
-import { addSource, deleteSource, saveInterests, setTheme, updateDiscoveryQuery, updateSource } from "../actions";
+import { currentLang, getOwnerPrefs } from "@/lib/i18n-server";
+import { tr } from "@/lib/i18n";
+import { addSource, deleteSource, saveInterests, setLanguage, setOnlyMyLanguage, setTheme, updateDiscoveryQuery, updateSource } from "../actions";
 import { logoutAction } from "@/app/login/actions";
 
-export const metadata = { title: "Settings" };
+export async function generateMetadata() {
+  return { title: tr(await currentLang()).meta.settings };
+}
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const [prefs, sources, categories, usage] = await Promise.all([getPreferences(user.id), listSources(user.id), getCategories(), aiUsageToday(user.id)]);
+  const prefs = await getOwnerPrefs(user.id);
+  const [sources, categories, usage] = await Promise.all([listSources(user.id), getCategories(prefs.language), aiUsageToday(user.id)]);
   return (
     <SettingsView
+      lang={prefs.language}
       prefs={prefs}
       sources={sources}
       categories={categories}
       email={user.email}
       ai={{ configured: aiConfigured(), model: aiConfigured() ? aiModel() : null, ...usage }}
-      actions={{ setTheme, saveInterests, addSource, updateSource, deleteSource, updateDiscoveryQuery, logout: logoutAction }}
+      actions={{ setTheme, setLanguage, setOnlyMyLanguage, saveInterests, addSource, updateSource, deleteSource, updateDiscoveryQuery, logout: logoutAction }}
     />
   );
 }

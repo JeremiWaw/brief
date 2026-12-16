@@ -12,6 +12,6 @@ export default async function DemoSearchPage({ searchParams }: PageProps<"/demo/
   return (
     <SearchView q={q} category={category} source={source} categories={demoCategories}
       sources={demoSources.filter((s) => s.status === "active").map((s) => ({ id: s.id, name: s.name }))}
-      results={demoSearch(q, category, source)} searched={demoArticles.length} now={DEMO_NOW} base="/demo" />
+      results={demoSearch(q, category, source)} searched={demoArticles.length} now={DEMO_NOW} base="/demo" lang="en" />
   );
 }

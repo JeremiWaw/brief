@@ -9,6 +9,7 @@ export type Discovered = {
   title: string | null;
   siteUrl: string | null;
   language: string | null;
+  sampleTitles: string[];
   itemCount: number;
 };
 
@@ -18,7 +19,7 @@ async function validateFeed(adapter: AdapterKind, config: Record<string, string>
   if (res.status >= 400) throw new Error(`Feed returned HTTP ${res.status}`);
   const feed = await parseFeed(res.body, res.url);
   if (feed.items.length === 0) throw new Error("Feed parsed but contains no items");
-  return { adapter, config, feedUrl, title: feed.title, siteUrl: feed.siteUrl, language: feed.language, itemCount: feed.items.length };
+  return { adapter, config, feedUrl, title: feed.title, siteUrl: feed.siteUrl, language: feed.language, itemCount: feed.items.length, sampleTitles: feed.items.slice(0, 20).map((i) => i.title) };
 }
 
 /**

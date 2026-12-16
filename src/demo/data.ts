@@ -1,22 +1,32 @@
-import { buildExtractiveBrief, selectBriefStories } from "@/lib/brief";
+import { buildExtractiveRecap, selectRecapStories } from "@/lib/recap";
 import { rankStories, watchMatches, articleText } from "@/lib/rank";
-import { assembleToday, rankForToday } from "@/lib/today";
+import { assembleToday, rankForPeriod } from "@/lib/today";
 import { normalizeForSearch } from "@/lib/text";
+import { detectSubtopic } from "@/lib/topics";
+import type { RecapPeriod } from "@/lib/types";
 import { DEMO_NOW, demoArticles, demoCategories, demoPrefs, demoWatchlist } from "./fixtures";
 
 const now = new Date(DEMO_NOW);
 
-export function demoToday() {
-  const ranked = rankForToday(demoArticles, demoPrefs, demoWatchlist, now);
-  const brief = buildExtractiveBrief(selectBriefStories(ranked, now), demoCategories, now);
-  brief.note = "Demo digest built from fictional sample stories with the same extractive method the private app uses without AI.";
-  const sinceCount = new Set(demoArticles.filter((a) => Date.parse(a.fetchedAt) > Date.parse(demoPrefs.visitBaselineAt!)).map((a) => a.storyKey)).size;
-  return assembleToday({ ranked, prefs: demoPrefs, watchlist: demoWatchlist, categories: demoCategories, brief, now, lastRefresh: DEMO_NOW, sinceCount });
+/** Same extractive recap the private app shows without AI, over the fictional fixtures. */
+export function demoRecap(period: RecapPeriod) {
+  const ranked = rankForPeriod(demoArticles, demoPrefs, demoWatchlist, now, {}, period);
+  const recap = buildExtractiveRecap({ groups: selectRecapStories(ranked, demoCategories, now, period), period, lang: "en", now });
+  recap.notes = [...recap.notes, "demo"];
+  return recap;
 }
 
-export function demoFeed(opts: { category?: string; sourceId?: string; sort: "date" | "relevance" }) {
-  const list = demoArticles.filter((a) => (!opts.category || a.category === opts.category) && (!opts.sourceId || a.sourceId === opts.sourceId));
-  const ranked = rankStories(list, { now, categoryInterest: {}, priorityTopics: demoPrefs.priorityTopics, watchlist: demoWatchlist });
+export function demoToday() {
+  const ranked = rankForPeriod(demoArticles, demoPrefs, demoWatchlist, now);
+  const sinceCount = new Set(demoArticles.filter((a) => Date.parse(a.fetchedAt) > Date.parse(demoPrefs.visitBaselineAt!)).map((a) => a.storyKey)).size;
+  return assembleToday({ ranked, prefs: demoPrefs, watchlist: demoWatchlist, recap: demoRecap("day"), now, lastRefresh: DEMO_NOW, sinceCount });
+}
+
+export function demoFeed(opts: { category?: string; sourceId?: string; topic?: string; sort: "date" | "relevance" }) {
+  const list = demoArticles.filter(
+    (a) => (!opts.category || a.category === opts.category) && (!opts.sourceId || a.sourceId === opts.sourceId) && (!opts.topic || detectSubtopic(a) === opts.topic),
+  );
+  const ranked = rankStories(list, { now, categoryInterest: {}, watchlist: demoWatchlist, preferLanguage: "en" });
   return opts.sort === "date" ? ranked.sort((a, b) => Date.parse(b.sortAt) - Date.parse(a.sortAt)) : ranked;
 }
 
@@ -42,11 +52,6 @@ export function demoSearch(q: string, category?: string, sourceId?: string) {
 export function demoWatchEntries() {
   return demoWatchlist.map((item) => {
     const articles = demoArticles.filter((a) => watchMatches(item, articleText(a))).sort((a, b) => Date.parse(b.sortAt) - Date.parse(a.sortAt));
-    return {
-      item,
-      articles,
-      total: new Set(articles.map((a) => a.storyKey)).size,
-      discovery: item.discoverySourceId ? { lastSuccessAt: DEMO_NOW, lastError: null, category: "career" } : null,
-    };
+    return { item, articles, total: new Set(articles.map((a) => a.storyKey)).size, discovery: null };
   });
 }

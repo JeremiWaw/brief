@@ -4,10 +4,13 @@ import { normalizeForSearch } from "./text";
 export type RankOptions = {
   now: Date;
   categoryInterest: Record<string, number>; // 0 hidden, 1 normal, 2 more
-  priorityTopics: string[];
   watchlist: WatchItem[];
   /** Learned from feedback: sourceId → bounded affinity in [-1, 1]. */
   sourceAffinity?: Record<string, number>;
+  /** Recency half-life; the weekly recap uses a longer one so the week's biggest stories can outrank today's. */
+  halfLifeHours?: number;
+  /** Reader's language: within a cluster of the same story, prefer coverage in this language as the lead. */
+  preferLanguage?: string;
 };
 
 const HALF_LIFE_HOURS = 10;
@@ -36,12 +39,13 @@ export function articleText(a: Pick<Article, "title" | "snippet">): string {
 }
 
 /**
- * Deterministic ranking: recency decay × (source priority + topic/watchlist match + coverage breadth + category interest).
+ * Deterministic ranking: recency decay × (source priority + watchlist match (more for boosted watches) + coverage breadth + category interest).
  * Collapses near-duplicate stories (same storyKey) into one entry with related links.
  */
 export function rankStories(articles: Article[], opts: RankOptions): RankedStory[] {
-  const priority = termMatcher(opts.priorityTopics);
   const watch = opts.watchlist.map((w) => ({ w, inc: termMatcher(w.terms), exc: termMatcher(w.exclusions) }));
+  const halfLife = opts.halfLifeHours ?? HALF_LIFE_HOURS;
+  const lang = opts.preferLanguage;
 
   const groups = new Map<string, Article[]>();
   for (const a of articles) {
@@ -53,9 +57,10 @@ export function rankStories(articles: Article[], opts: RankOptions): RankedStory
 
   const out: RankedStory[] = [];
   for (const group of groups.values()) {
-    // Lead article: prefer publisher feeds over discovery, then priority, then having an image, then newest.
+    // Lead article: prefer the reader's language, publisher feeds over discovery, then priority, then having an image, then newest.
     group.sort(
       (x, y) =>
+        (lang ? Number(y.language === lang) - Number(x.language === lang) : 0) ||
         Number(x.isDiscovery) - Number(y.isDiscovery) ||
         y.sourcePriority - x.sourcePriority ||
         Number(!!y.imageUrl) - Number(!!x.imageUrl) ||
@@ -65,17 +70,18 @@ export function rankStories(articles: Article[], opts: RankOptions): RankedStory
     const text = articleText(lead);
     const newest = Math.max(...group.map((a) => Date.parse(a.sortAt)));
     const ageHours = Math.max(0, (opts.now.getTime() - newest) / 3_600_000);
-    const recency = Math.pow(0.5, ageHours / HALF_LIFE_HOURS);
+    const recency = Math.pow(0.5, ageHours / halfLife);
     const distinctSources = new Set(group.map((a) => a.sourceId)).size;
-    const matchedWatch = watch.filter(({ inc, exc }) => inc && inc(text) && !(exc && exc(text))).map(({ w }) => w.name);
+    const matched = watch.filter(({ inc, exc }) => inc && inc(text) && !(exc && exc(text))).map(({ w }) => w);
+    const matchedWatch = matched.map((w) => w.name);
     const interest = opts.categoryInterest[lead.category] ?? 1;
     const feedback = group.reduce((s, a) => s + (a.feedback ?? 0), 0);
 
     const base =
       1 +
       (lead.sourcePriority - 3) * 0.25 +
-      (priority?.(text) ? 0.8 : 0) +
-      (matchedWatch.length ? 0.6 : 0) +
+      (matched.some((w) => w.boost) ? 0.8 : 0) +
+      (matched.length ? 0.6 : 0) +
       Math.min(distinctSources - 1, 3) * 0.35 +
       (interest === 2 ? 0.4 : 0) +
       (lead.imageUrl ? 0.1 : 0) +

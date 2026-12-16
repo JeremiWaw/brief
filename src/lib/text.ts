@@ -136,3 +136,14 @@ export function cleanSnippet(s: string): string {
     .trim();
   return out.split(/\s+/).length <= 3 ? "" : out;
 }
+
+const POLISH_CHARS = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/;
+const POLISH_WORDS = /(^|\s)(i|w|z|na|się|nie|do|jest|dla|po|że|od|przez|jak)(\s|$)/i;
+
+/** Rough language guess for feeds without <language>: Polish if most titles look Polish, else English. */
+export function guessLanguage(titles: string[]): "pl" | "en" | null {
+  const sample = titles.filter(Boolean).slice(0, 20);
+  if (!sample.length) return null;
+  const pl = sample.filter((t) => POLISH_CHARS.test(t) || POLISH_WORDS.test(t)).length;
+  return pl / sample.length >= 0.4 ? "pl" : "en";
+}
