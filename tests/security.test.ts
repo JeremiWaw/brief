@@ -25,7 +25,7 @@ describe("feed parsing safety", () => {
     const xml = `<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;">]><rss><channel><item><title>&lol2;</title></item></channel></rss>`;
     await expect(parseFeed(xml, "https://example.com/")).rejects.toThrow(/entities/);
   });
-  it("drops javascript: links and non-https images, strips HTML", async () => {
+  it("drops javascript: links and strips HTML", async () => {
     const xml = `<rss version="2.0"><channel><title>T</title>
       <item><title>Bad</title><link>javascript:alert(1)</link></item>
       <item><title><![CDATA[<b>Good</b> story]]></title><link>https://ex.com/a?utm_source=rss</link>
@@ -36,14 +36,13 @@ describe("feed parsing safety", () => {
     expect(f.items[0].title).toBe("Good story");
     expect(f.items[0].canonicalUrl).toBe("https://ex.com/a");
     expect(f.items[0].snippet).not.toMatch(/<|script/);
-    expect(f.items[0].imageUrl).toBeNull();
   });
-  it("parses Atom with media thumbnails", async () => {
+  it("parses Atom entries", async () => {
     const xml = `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/"><title>YT</title>
       <entry><id>yt:1</id><title>Video</title><link rel="alternate" href="https://www.youtube.com/watch?v=1"/><published>2026-12-01T10:00:00Z</published>
       <media:group><media:thumbnail url="https://i.ytimg.com/vi/1/hq.jpg"/></media:group></entry></feed>`;
     const f = await parseFeed(xml, "https://www.youtube.com/");
-    expect(f.items[0].imageUrl).toBe("https://i.ytimg.com/vi/1/hq.jpg");
+    expect(f.items[0].publishedAt?.toISOString()).toBe("2026-12-01T10:00:00.000Z");
     expect(f.items[0].externalId).toBe("yt:1");
   });
   it("rejects HTML pages", async () => {

@@ -15,3 +15,9 @@ Start with deterministic recency, source priority, topic match and category dive
 
 ## Deployment
 .env.example with placeholders, local setup README, migrations and source seed. Vercel free subdomain and Supabase free project; verify inactivity policies, runtime and storage limits. Public demo route separate from private app. Test production auth, refresh, mobile layout and quota fallback. No automatic billing.
+
+## Revision 2026-12-18: editions
+- Ingest: items published in the last 48 h, ≤30 per fetch, deterministic noise filter (`src/lib/ingest/noise.ts`), articles kept 3 days.
+- Sources carry `role` (news | commentary) and a `perspective` label. Commentary never feeds factual summaries; it only produces labelled takes, whose label comes from the cited source, not the model.
+- `src/lib/edition/`: candidate selection (clusters ranked by recency, priority, source count, follows, section interest), extractive builder, AI builder (Groq json_schema, cited refs only), weekly builder over stored daily editions, storage in `editions` (60 days) keyed by input hash.
+- Pages render cached or extractive editions only; `POST /api/edition {period, week?}` generates the AI version after render and returns `{changed}`. Free-tier guards: <7.5K tokens per request, daily request/token caps, reuse window, failure back-off.

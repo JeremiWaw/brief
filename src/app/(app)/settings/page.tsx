@@ -4,8 +4,8 @@ import { getCategories, listSources } from "@/lib/repo";
 import { aiConfigured, aiModel, aiUsageToday } from "@/lib/ai/provider";
 import { currentLang, getOwnerPrefs } from "@/lib/i18n-server";
 import { tr } from "@/lib/i18n";
-import { addSource, deleteSource, saveInterests, setLanguage, setOnlyMyLanguage, setTheme, updateDiscoveryQuery, updateSource } from "../actions";
 import { logoutAction } from "@/app/login/actions";
+import { addSource, deleteSource, saveSections, setLanguage, setTheme, updateSource } from "../actions";
 
 export async function generateMetadata() {
   return { title: tr(await currentLang()).meta.settings };
@@ -15,15 +15,16 @@ export default async function SettingsPage() {
   const user = await requireUser();
   const prefs = await getOwnerPrefs(user.id);
   const [sources, categories, usage] = await Promise.all([listSources(user.id), getCategories(prefs.language), aiUsageToday(user.id)]);
+  const configured = aiConfigured();
   return (
     <SettingsView
-      lang={prefs.language}
       prefs={prefs}
       sources={sources}
       categories={categories}
+      ai={{ configured, model: configured ? aiModel() : null, ...usage }}
+      lang={prefs.language}
       email={user.email}
-      ai={{ configured: aiConfigured(), model: aiConfigured() ? aiModel() : null, ...usage }}
-      actions={{ setTheme, setLanguage, setOnlyMyLanguage, saveInterests, addSource, updateSource, deleteSource, updateDiscoveryQuery, logout: logoutAction }}
+      actions={{ setTheme, setLanguage, saveSections, addSource, updateSource, deleteSource, logout: logoutAction }}
     />
   );
 }

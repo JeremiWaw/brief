@@ -1,4 +1,3 @@
-/** Live check: failing/unsafe sources fail in isolation; healthy sources and cached articles are unaffected. Needs DATABASE_URL. */
 import { query, one, closeDb } from "../src/lib/db";
 import { seedOwner } from "../src/lib/seed";
 import { refreshStep } from "../src/lib/ingest/refresh";
@@ -6,7 +5,6 @@ import { refreshStep } from "../src/lib/ingest/refresh";
 async function main() {
   const u = (await one<{ id: string }>(`insert into users(email) values ('partial@test.local') on conflict (email) do update set email = excluded.email returning id`))!;
   await seedOwner(u.id);
-  // Keep three healthy sources plus two bad ones.
   await query(`update sources set enabled = (name in ('BBC News – World','TVN24','GitHub Blog')) where owner_id = $1`, [u.id]);
   await query(
     `insert into sources(owner_id, name, category_slug, adapter, config, feed_url, enabled) values

@@ -28,5 +28,13 @@ Status legend: [x] done and verified · [~] partially done · [ ] not done. Deta
 - [x] Polish/English switch (Polish default) for interface, recaps and summaries; headline translation (AI, cached, marked) with language-badge fallback; optional “only my language” filter.
 - [ ] Exercise AI recaps/translation against the real Groq API (needs key) and check Polish output quality.
 
+## Dec 18 — newsletter revision (owner request)
+- [x] Editions data model and migration 0005 (editions table, source role/perspective, commentary preference; drop feedback, enrichments, daily_briefs).
+- [x] Ingest: 48 h window, 30 items per fetch, noise filter, 3-day article retention.
+- [x] Daily and weekly editions (AI + extractive), follows marking, commentary takes, POST /api/edition.
+- [x] UI: Today edition, Week, Follows, Settings (sections, commentary, source role/perspective); feed/search/article pages removed; demo updated.
+- [x] Validated commentary sources (left/right/expert).
+- [x] Lint, typecheck, tests (167), build, e2e demo (64/64) and browser run on a production build; deploy: pushed to main (Vercel auto-deploy).
+
 ## Definition of done
 Working private app on phone and laptop, real validated source data, useful morning digest, watchlist and search, isolated public demo, no paid dependencies, reproducible setup and explicit limitations. Credentials and deployment access may require user action. No mock data in private production mode.

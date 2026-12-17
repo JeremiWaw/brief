@@ -1,14 +1,46 @@
 # Source status
 
-Validated **2026-12-16** by `npm run validate-sources` (`scripts/validate-sources.ts`), which fetches each candidate through the production
-SSRF-safe fetcher and parses it with the production feed parser. Counts are items present in the feed at test time.
-Brief stores only metadata (title, link, publisher snippet, image URL), never full article text.
+`npm run validate-sources` (`scripts/validate-sources.ts`) fetches every supported catalog feed through the production SSRF-safe
+fetcher and parses it with the production feed parser; `-- --only "Name A,Name B"` limits it to catalog entries and
+`-- --url "Name=https://…"` probes candidates that are not in the catalog yet. It prints item counts and the newest item's age, and exits
+non-zero when any probe fails. Brief stores only metadata (title, link, publisher snippet), never full article text.
 
-Summary: **29 working feeds** (26 official publisher feeds incl. 2 YouTube channels, plus 3 clearly labeled unofficial Google News
-discovery queries), **6 unsupported** candidates (kept visible as unsupported in Settings), and **3 adapters that need user configuration**
-(Steam game IDs, GitHub repos, PubMed queries — no preferences invented).
+**2026-12-18 full catalog run:** all 54 supported feeds parsed with items. Every feed had an item from the last 4 days except
+Stronger by Science (newest item 2026-06-11), which is kept because the owner curated it, but it rarely adds to an edition.
 
-**Added 2026-12-16 (owner revision)** — validated the same way; enabled by default, remove any in Settings:
+## Commentary sources (added 2026-12-18, catalog version 4)
+
+Commentary sources (`role: commentary`) never feed the factual summary. They supply labelled takes when the owner turns commentary on
+for a category. The perspective label reflects the outlet's widely reported editorial stance.
+
+| Category | Source | Perspective | Status | Endpoint | Items · newest item (UTC) |
+|---|---|---|---|---|---|
+| Poland | OKO.press | left | **Working, added** | `https://oko.press/feed` | 117 · 2026-12-17 21:14 |
+| Poland | Do Rzeczy | right | **Working, added** | `https://dorzeczy.pl/feed` | 100 · 2026-12-17 21:57 |
+| Poland | Krytyka Polityczna | left | Working, not added | `https://krytykapolityczna.pl/feed/` | 10 · 2026-12-17 05:15. Left side already covered by OKO.press; one source per side. |
+| Poland | Polityka | left | Working, not added | `https://www.polityka.pl/rss/articles.xml?list=517` (`/rss` → 404) | 50 · 2026-12-17 22:14. Left side already covered; many articles are subscriber-only. |
+| Poland | Klub Jagielloński | – | Working, not added | `https://klubjagiellonski.pl/feed/` | 100 · 2026-12-17 09:50. Stance is described as both centrist and conservative; not labelled rather than mislabelled. |
+| Poland | wPolityce | right | Failed | `https://wpolityce.pl/rss`, homepage | HTTP 403 to automated requests; not bypassed. |
+| Poland | Rzeczpospolita – Opinie | – | Failed | `https://www.rp.pl/rss/opinie` | HTTP 404; the site is also paywalled. |
+| World | The Guardian – Opinion | left | **Working, added** | `https://www.theguardian.com/commentisfree/rss` | 32 · 2026-12-17 18:44 |
+| World | National Review | right | **Working, added** | `https://www.nationalreview.com/feed/` | 20 · 2026-12-17 16:00 |
+| World | The Atlantic | left | Working, not added | `https://www.theatlantic.com/feed/all/` | 25 · 2026-12-17 21:47. Left side already covered; metered paywall. |
+| World | The Spectator | right | Failed | `/feed`, `/feed/`, `/rss`, homepage | HTTP 404, no feed advertised on the homepage. |
+| Geopolitics | War on the Rocks | expert | **Working, added** | `https://warontherocks.com/feed/` | 100 · 2026-12-17 21:05 |
+| Geopolitics | Foreign Policy | expert | **Working, added** | `https://foreignpolicy.com/feed/` | 25 · 2026-12-17 22:37. Metered paywall on some articles; links only. |
+| Sports | Weszło | expert | **Working, added** | `https://weszlo.com/feed/` | 10 · 2026-12-17 22:45 |
+| Sports | Bloody Elbow | expert | **Working, added** | `https://bloodyelbow.com/feed/` | 20 · 2026-12-17 23:00 |
+| Sports | The Ringer (NBA) | expert | Failed | `/rss/nba/index.xml`, `/rss/index.xml`, `/feed`, `/rss`, homepage, `/nba` | HTTP 404, no feed advertised. |
+| Sports | Zonal Marking | expert | Failed | `https://zonalmarking.net/feed/`, `https://zonalmarking.substack.com/feed` | Connection failed; Substack feed has no items. |
+
+## Removed from the catalog (2026-12-18)
+
+Variety, Deadline and Filmweb (former Culture sources, disabled under Music) are no longer seeded for new owners. Existing owners keep
+their rows; seeding never deletes an owner's sources.
+
+## Added 2026-12-16 (owner revision)
+
+Validated 2026-12-16 the same way; enabled by default, remove any in Settings:
 
 | Category | Source | Status | Endpoint | Sample |
 |---|---|---|---|---|
@@ -27,7 +59,7 @@ discovery queries), **6 unsupported** candidates (kept visible as unsupported in
 
 Career & Opportunities was retired (Devpost, Luma, YC Work at a Startup, Opportunities via Google News removed); Y Combinator moved to Business.
 
-### Original catalog (2026-12-16)
+## Original catalog (2026-12-16)
 
 | Category | Source | Status | Endpoint tested | Sample | Notes |
 |---|---|---|---|---|---|

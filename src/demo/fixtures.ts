@@ -1,111 +1,231 @@
-/**
- * PUBLIC DEMO FIXTURES — entirely fictional. Publications, companies, people and events below are invented
- * for the portfolio demo and must never be presented as real or current news. The demo is pinned to a fixed
- * fictional edition date so relative times never imply these stories are happening now.
- */
-import type { Article, Category, Preferences, SourceHealth, WatchItem } from "@/lib/types";
+import type { Category, Edition, EditionSection, Preferences, SourceHealth, SourceLink, Story, Take, WatchItem, WeekChoice } from "@/lib/types";
 import { CATEGORIES } from "@/lib/catalog";
 
-export const DEMO_NOW = "2026-03-02T07:30:00.000Z";
+export const DEMO_NOW = "2026-03-05T07:30:00.000Z";
+
+const hoursBefore = (h: number) => new Date(Date.parse(DEMO_NOW) - h * 3_600_000).toISOString();
 
 export const demoCategories: Category[] = CATEGORIES.map((c) => ({ slug: c.slug, name: c.name }));
 
-type S = { id: string; name: string; category: string; priority: number; lang: string; discovery?: boolean; subtopic?: string };
-const sources: S[] = [
-  { id: "s-ledger", name: "The Northern Ledger", category: "world", priority: 4, lang: "en" },
-  { id: "s-atlas", name: "Atlas Wire", category: "world", priority: 3, lang: "en" },
-  { id: "s-wisla", name: "Kurier Wiślany", category: "poland", priority: 4, lang: "pl" },
-  { id: "s-circuit", name: "Circuit Weekly", category: "ai", priority: 4, lang: "en" },
-  { id: "s-tensor", name: "Tensor Notes", category: "ai", priority: 3, lang: "en" },
-  { id: "s-baltic", name: "Baltic Policy Review", category: "geopolitics", priority: 4, lang: "en" },
-  { id: "s-seed", name: "Seedstage Journal", category: "business", priority: 3, lang: "en" },
-  { id: "s-commit", name: "Commit Log Daily", category: "programming", priority: 3, lang: "en" },
-  { id: "s-pixel", name: "Pixel Arcade", category: "gaming", priority: 3, lang: "en" },
-  { id: "s-lift", name: "Lift Lab Notes", category: "health", priority: 3, lang: "en" },
-  { id: "s-arena", name: "Arena Sports Desk", category: "sports", priority: 3, lang: "en" },
-  { id: "s-hoops", name: "Hoops Ledger", category: "sports", priority: 3, lang: "en", subtopic: "nba" },
-  { id: "s-chord", name: "Chord & Verse", category: "music", priority: 3, lang: "en" },
-];
-const src = new Map(sources.map((s) => [s.id, s]));
+const link = (id: string, title: string, source: string): SourceLink => ({ title, url: `https://example.com/brief-demo/${id}`, source });
 
-const IMG = (n: number) => `/demo/img-${n}.svg`;
+const take = (perspective: string, text: string, links: SourceLink[]): Take => ({ perspective, text, links });
 
-type F = [id: string, source: string, hoursBefore: number, title: string, snippet: string, image: number | null, story?: string];
-const rows: F[] = [
-  ["a1", "s-ledger", 1.2, "Coastal nations agree on shared storm-warning network", "Twelve coastal states signed a framework to pool radar and buoy data, aiming to cut warning times for severe storms by up to an hour.", 1, "storm"],
-  ["a2", "s-atlas", 1.8, "Storm-warning network deal signed by twelve coastal states", "The agreement creates a common data exchange for weather radar; funding details will follow in the spring.", null, "storm"],
-  ["a3", "s-ledger", 3.5, "Rail operators trial a single ticket across five capitals", "A six-month pilot lets travellers book one fare for connected routes, with refunds handled by a shared desk.", 2],
-  ["a4", "s-atlas", 6, "Central bank keeps rates steady, signals patience", "Officials said inflation was easing in line with forecasts and that future moves would depend on wage data.", null],
-  ["a5", "s-wisla", 0.8, "Nowa linia tramwajowa na Pradze otwarta dla pasażerów", "Pierwsze kursy wystartowały o świcie; przewoźnik zapowiada częstsze połączenia w godzinach szczytu od przyszłego tygodnia.", 3],
-  ["a6", "s-wisla", 4, "Sejm rozpoczyna prace nad ustawą o cyfrowych urzędach", "Projekt zakłada, że większość spraw administracyjnych będzie można załatwić online do końca przyszłego roku.", null],
-  ["a7", "s-wisla", 9, "Wisła: rekordowo niski stan wody w lutym", "Hydrolodzy apelują o oszczędzanie wody i zapowiadają dalsze pomiary w kolejnych tygodniach.", 4],
-  ["a8", "s-circuit", 2, "Aurelia Labs releases an open model tuned for long documents", "The fictional lab says its new model handles 400-page reports and ships with an evaluation suite for citation accuracy.", 5, "aurelia"],
-  ["a9", "s-tensor", 2.6, "Aurelia's long-document model: what the benchmarks show", "An early look at the published evaluations suggests strong recall but slower responses on very long inputs.", null, "aurelia"],
-  ["a10", "s-circuit", 7, "Chipmaker Halcyon unveils low-power inference accelerator", "The card targets edge devices and claims a threefold efficiency gain over the previous generation.", 6],
-  ["a11", "s-tensor", 12, "A practical guide to evaluating retrieval pipelines", "Five checks that catch most regressions before they reach users, with a template notebook.", null],
-  ["a12", "s-baltic", 3, "Baltic energy ministers discuss a joint reserve for winter", "The proposal would pool gas storage capacity and coordinate emergency releases across the region.", 1],
-  ["a13", "s-baltic", 15, "Analysis: what the new border infrastructure fund changes", "A closer look at the fund's eligibility rules and why smaller municipalities may benefit most.", null],
-  ["a14", "s-seed", 5, "Warsaw fintech Mostek raises seed round for SME invoicing", "The fictional startup plans to hire twelve engineers and expand to two more markets this year.", 2],
-  ["a15", "s-seed", 20, "Founders say remote-first hiring is here to stay, survey finds", "Two-thirds of surveyed early-stage teams plan to keep hiring across time zones.", null],
-  ["a16", "s-commit", 2.2, "Version 5 of the Quill web framework drops legacy bundler", "The release focuses on faster cold starts and a smaller default bundle; migration guides are available.", 6],
-  ["a17", "s-commit", 10, "Postmortem: how a config typo took down a build cache for six hours", "A candid write-up with timeline, detection gaps and the three fixes now in place.", null],
-  ["a18", "s-pixel", 4.5, "Indie puzzle game 'Lanternfall' tops wishlist charts ahead of launch", "The two-person studio confirms a spring release and a demo at next month's festival.", 3],
-  ["a19", "s-pixel", 18, "Review: 'Orbit Garden' is a calm, clever space-farming sim", "Gentle systems and a striking art style make up for a slow opening hour.", 4],
-  ["a20", "s-lift", 6, "Study notes: rest intervals and strength gains, revisited", "A fictional summary of training research suggesting longer rests help heavy compound lifts.", null],
-  ["a21", "s-lift", 30, "Video: three grip drills for climbers and lifters", "A short session of hangs and carries designed to build grip endurance safely.", 5],
-  ["a24", "s-hoops", 5, "Harbor City Hawks beat Northgate 104–98 for a sixth straight win", "A fictional late run sealed it; the Hawks now lead their conference by two games.", 6],
-  ["a25", "s-arena", 8, "Riverside FC sign midfielder Tomas Vale on a three-year contract", "The fictional club confirmed the transfer after a medical on Sunday.", null],
-  ["a27", "s-arena", 3, "Kowal retains lightweight title with third-round finish", "The fictional champion stopped her challenger in the main event of a sold-out MMA card.", 3],
-  ["a28", "s-chord", 2.5, "Paper Lanterns announce second album 'Low Tide' and spring tour", "The fictional band shared a first single and twelve tour dates across Europe.", 4],
-  ["a29", "s-chord", 9, "Mira Sol releases music video for 'Glasshouse'", "The fictional singer's new video was shot in a single take in an empty greenhouse.", null],
-  ["a26", "s-atlas", 22, "Museum returns restored medieval maps to public display", "The maps had been in conservation for three years.", 1],
-];
-
-export const demoArticles: Article[] = rows.map(([id, sid, h, title, snippet, img, story]) => {
-  const s = src.get(sid)!;
-  const t = new Date(Date.parse(DEMO_NOW) - h * 3_600_000).toISOString();
-  return {
-    id, title, snippet, url: `https://example.com/brief-demo/${id}`, imageUrl: img ? IMG(img) : null, author: null,
-    sourceId: s.id, sourceName: s.name, sourcePriority: s.priority, isDiscovery: !!s.discovery, category: s.category,
-    language: s.lang, publishedAt: t, fetchedAt: t, sortAt: t, storyKey: story ?? id, feedback: null, subtopic: s.subtopic ?? null,
-  };
+const story = (id: string, importance: Story["importance"], headline: string, summary: string, links: SourceLink[], extra: Partial<Pick<Story, "followed" | "takes">> = {}): Story => ({
+  id, headline, summary, importance, links, followed: extra.followed ?? [], takes: extra.takes ?? [],
 });
 
-export const demoWatchlist: WatchItem[] = [
-  { id: "w1", name: "Aurelia Labs", kind: "company", terms: ["Aurelia"], exclusions: [], discoverySourceId: null, boost: false },
-  { id: "w2", name: "Paper Lanterns", kind: "topic", terms: ["Paper Lanterns"], exclusions: [], discoverySourceId: null, boost: false },
-  { id: "w3", name: "Warsaw", kind: "topic", terms: ["Warsaw"], exclusions: [], discoverySourceId: null, boost: true },
+const daySections: EditionSection[] = [
+  {
+    category: "world",
+    stories: [
+      story("d-storm", 3, "Twelve coastal states sign a shared storm-warning network",
+        "The fictional framework pools radar and buoy data across member states. Officials expect warning times for severe storms to improve by up to an hour; funding details follow in spring.",
+        [link("a1", "Coastal nations agree on shared storm-warning network", "The Northern Ledger"), link("a2", "Storm-warning network deal signed by twelve coastal states", "Atlas Wire")]),
+      story("d-rates", 2, "Central bank holds rates and ties next move to wage data",
+        "The fictional bank kept its main rate unchanged, saying inflation is easing in line with forecasts.",
+        [link("a4", "Central bank keeps rates steady, signals patience", "Atlas Wire")]),
+    ],
+  },
+  {
+    category: "poland",
+    stories: [
+      story("d-digital", 3, "Sejm begins work on a digital public services bill",
+        "The fictional draft would let residents handle most administrative matters online by the end of next year. The first reading is scheduled for next week.",
+        [link("a6", "Sejm begins work on digital offices bill", "Kurier Wiślany")],
+        {
+          takes: [
+            take("left", "Welcomes the goal but wants a guaranteed in-person option for older residents.", [link("c1", "Digital by default must not mean digital only", "Left Bank Review")]),
+            take("right", "Supports the bill but questions the cost estimate and the IT procurement timeline.", [link("c2", "Who pays for the paperless state?", "Civic Ledger")]),
+          ],
+        }),
+      story("d-tram", 1, "New tram line in Praga opens to passengers",
+        "Services started at dawn; the operator plans more frequent trams at peak hours from next week.",
+        [link("a5", "New tram line in Praga opens", "Kurier Wiślany")]),
+    ],
+  },
+  {
+    category: "ai",
+    stories: [
+      story("d-aurelia", 3, "Aurelia Labs releases an open model for long documents",
+        "The fictional lab says the model handles 400-page reports and ships with a citation-accuracy test suite. Early published evaluations show strong recall but slower responses on very long inputs.",
+        [link("a8", "Aurelia Labs releases an open model tuned for long documents", "Circuit Weekly"), link("a9", "Aurelia's long-document model: what the benchmarks show", "Tensor Notes")],
+        { followed: ["Aurelia Labs"] }),
+    ],
+  },
+  {
+    category: "sports",
+    stories: [
+      story("d-hawks", 3, "Harbor City Hawks win sixth straight, beating Northgate 104–98",
+        "A late run sealed the fictional game. The Hawks now lead their conference by two games.",
+        [link("a24", "Hawks beat Northgate 104–98 for a sixth straight win", "Hoops Ledger")],
+        {
+          followed: ["Harbor City Hawks"],
+          takes: [take("expert", "The streak rests on bench minutes: the second unit outscored Northgate's by 14.", [link("c3", "Inside the Hawks' bench surge", "Touchline Analytics")])],
+        }),
+      story("d-vale", 2, "Riverside FC sign midfielder Tomas Vale on a three-year deal",
+        "The fictional club confirmed the transfer after a medical on Sunday.",
+        [link("a25", "Riverside FC sign Tomas Vale", "Arena Sports Desk")]),
+    ],
+  },
+  {
+    category: "music",
+    stories: [
+      story("d-lanterns", 2, "Paper Lanterns announce second album and a spring tour",
+        "The fictional band released a first single from 'Low Tide' and twelve European tour dates.",
+        [link("a28", "Paper Lanterns announce 'Low Tide' and spring tour", "Chord & Verse")],
+        { followed: ["Paper Lanterns"] }),
+    ],
+  },
+];
+
+const currentWeekSections: EditionSection[] = [
+  {
+    category: "world",
+    stories: [
+      story("w-storm", 3, "Coastal storm-warning pact moves from talks to signature",
+        "Negotiations that stalled last week ended with twelve fictional states signing on Wednesday. Funding is the open question for spring.",
+        [link("a1", "Coastal nations agree on shared storm-warning network", "The Northern Ledger")]),
+    ],
+  },
+  {
+    category: "poland",
+    stories: [
+      story("w-digital", 2, "Digital public services bill enters parliament",
+        "The fictional government filed the bill on Monday; the first reading is set for next week.",
+        [link("a6", "Sejm begins work on digital offices bill", "Kurier Wiślany")],
+        {
+          takes: [
+            take("left", "Focus on access: an in-person channel should stay guaranteed.", [link("c1", "Digital by default must not mean digital only", "Left Bank Review")]),
+            take("right", "Focus on cost: the procurement plan needs a hard budget cap.", [link("c2", "Who pays for the paperless state?", "Civic Ledger")]),
+          ],
+        }),
+    ],
+  },
+  {
+    category: "sports",
+    stories: [
+      story("w-hawks", 3, "Hawks extend winning run to six and take the conference lead",
+        "Three wins this week, including Wednesday's 104–98 against Northgate, moved the fictional Hawks two games clear.",
+        [link("a24", "Hawks beat Northgate 104–98 for a sixth straight win", "Hoops Ledger")],
+        { followed: ["Harbor City Hawks"] }),
+    ],
+  },
+];
+
+const previousWeekSections: EditionSection[] = [
+  {
+    category: "world",
+    stories: [
+      story("p-storm", 2, "Storm-warning talks stall over data-sharing rules",
+        "Fictional delegations disagreed on who may access raw buoy data; talks resumed after the weekend.",
+        [link("p1", "Storm-warning talks stall", "Atlas Wire")]),
+    ],
+  },
+  {
+    category: "ai",
+    stories: [
+      story("p-halcyon", 2, "Halcyon unveils a low-power inference accelerator",
+        "The fictional chipmaker targets edge devices and claims a threefold efficiency gain over its previous card.",
+        [link("a10", "Chipmaker Halcyon unveils low-power inference accelerator", "Circuit Weekly")]),
+    ],
+  },
+];
+
+const baseEdition = {
+  language: "en" as const,
+  mode: "ai" as const,
+  model: null,
+  generatedAt: hoursBefore(0.5),
+  pending: false,
+};
+
+export const demoDay: Edition = {
+  ...baseEdition,
+  period: "day",
+  rangeStart: hoursBefore(24),
+  rangeEnd: DEMO_NOW,
+  overview: "A regional storm-warning pact was signed, Poland's parliament takes up a digital services bill, and the Hawks extended their winning run to six.",
+  sections: daySections,
+  gaps: [],
+  readingMinutes: 3,
+  notes: [],
+};
+
+export const demoWeeks: Record<WeekChoice, Edition> = {
+  current: {
+    ...baseEdition,
+    period: "week",
+    rangeStart: "2026-03-01T23:00:00.000Z",
+    rangeEnd: DEMO_NOW,
+    overview: "The storm-warning pact was signed after last week's stall; the digital services bill reached parliament.",
+    sections: currentWeekSections,
+    gaps: [],
+    readingMinutes: 2,
+    notes: [],
+  },
+  previous: {
+    ...baseEdition,
+    period: "week",
+    rangeStart: "2026-02-22T23:00:00.000Z",
+    rangeEnd: "2026-03-01T23:00:00.000Z",
+    overview: null,
+    sections: previousWeekSections,
+    gaps: ["2026-02-25", "2026-02-26"],
+    readingMinutes: 1,
+    notes: ["gaps", "short"],
+  },
+};
+
+export const demoFollows: WatchItem[] = [
+  { id: "f1", name: "Harbor City Hawks", terms: ["Hawks", "Harbor City"], exclusions: [], discoverySourceId: "s-follow-hawks" },
+  { id: "f2", name: "Aurelia Labs", terms: ["Aurelia"], exclusions: [], discoverySourceId: null },
+  { id: "f3", name: "Paper Lanterns", terms: ["Paper Lanterns"], exclusions: ["lantern festival"], discoverySourceId: null },
 ];
 
 export const demoPrefs: Preferences = {
   theme: "system",
-  viewMode: "grid",
-  categoryInterest: { ai: 2 },
-  categoryCooldowns: {},
   language: "en",
-  onlyMyLanguage: false,
+  categoryInterest: { sports: 2, health: 0 },
+  categoryCooldowns: {},
+  commentary: { poland: true, world: true, sports: true },
   lastSeenAt: DEMO_NOW,
-  visitBaselineAt: new Date(Date.parse(DEMO_NOW) - 3 * 3_600_000).toISOString(),
+  visitBaselineAt: hoursBefore(12),
 };
 
-export const demoSources: SourceHealth[] = [
-  ...sources.map((s, i) => ({
-    id: s.id, name: s.name, category: s.category, adapter: s.discovery ? "google_news" : "rss", feedUrl: null, siteUrl: null,
-    status: "active" as const, statusNote: s.discovery ? "Demo discovery source (fictional)." : null, isDiscovery: !!s.discovery,
-    enabled: true, priority: s.priority, cooldownMinutes: null,
-    lastAttemptAt: new Date(Date.parse(DEMO_NOW) - 20 * 60_000).toISOString(),
-    lastSuccessAt: i === 7 ? new Date(Date.parse(DEMO_NOW) - 26 * 3_600_000).toISOString() : new Date(Date.parse(DEMO_NOW) - 20 * 60_000).toISOString(),
-    lastError: i === 7 ? "HTTP 503 (demo example of a failing source)" : null, consecutiveFailures: i === 7 ? 2 : 0,
-    articleCount: demoArticleCount(s.id), language: s.lang, subtopic: s.subtopic ?? null,
-  })),
-  {
-    id: "s-unsupported", name: "Example Paywalled Daily", category: "world", adapter: "unsupported", feedUrl: null, siteUrl: null,
-    status: "unsupported", statusNote: "Demo example: no public feed, and Brief never bypasses logins or paywalls.", isDiscovery: false,
-    enabled: false, priority: 3, cooldownMinutes: null, lastAttemptAt: null, lastSuccessAt: null, lastError: null, consecutiveFailures: 0,
-    articleCount: 0, language: "en", subtopic: null,
-  },
+type DemoSource = Pick<SourceHealth, "id" | "name" | "category" | "role" | "perspective"> & Partial<SourceHealth>;
+
+const demoSourceList: DemoSource[] = [
+  { id: "s-ledger", name: "The Northern Ledger", category: "world", role: "news", perspective: null },
+  { id: "s-atlas", name: "Atlas Wire", category: "world", role: "news", perspective: null },
+  { id: "s-wisla", name: "Kurier Wiślany", category: "poland", role: "news", perspective: null, language: "pl" },
+  { id: "s-leftbank", name: "Left Bank Review", category: "poland", role: "commentary", perspective: "left" },
+  { id: "s-civic", name: "Civic Ledger", category: "poland", role: "commentary", perspective: "right" },
+  { id: "s-circuit", name: "Circuit Weekly", category: "ai", role: "news", perspective: null, priority: 4 },
+  { id: "s-tensor", name: "Tensor Notes", category: "ai", role: "news", perspective: null, lastError: "HTTP 503 (demo example of a failing source)", consecutiveFailures: 2, lastSuccessAt: hoursBefore(26) },
+  { id: "s-hoops", name: "Hoops Ledger", category: "sports", role: "news", perspective: null },
+  { id: "s-arena", name: "Arena Sports Desk", category: "sports", role: "news", perspective: null },
+  { id: "s-touchline", name: "Touchline Analytics", category: "sports", role: "commentary", perspective: "expert" },
+  { id: "s-follow-hawks", name: "Follow: Harbor City Hawks", category: "sports", role: "news", perspective: null, adapter: "google_news", isDiscovery: true, priority: 2 },
+  { id: "s-chord", name: "Chord & Verse", category: "music", role: "news", perspective: null },
+  { id: "s-paywalled", name: "Example Paywalled Daily", category: "world", role: "news", perspective: null, adapter: "unsupported", status: "unsupported", enabled: false, lastSuccessAt: null, lastAttemptAt: null, articleCount: 0, statusNote: "Demo example: no public feed, and Brief never bypasses logins or paywalls." },
 ];
 
-function demoArticleCount(id: string) {
-  return rows.filter((r) => r[1] === id).length;
-}
+export const demoSources: SourceHealth[] = demoSourceList.map((s) => ({
+  adapter: "rss",
+  feedUrl: null,
+  siteUrl: null,
+  status: "active",
+  statusNote: null,
+  isDiscovery: false,
+  enabled: true,
+  priority: 3,
+  cooldownMinutes: null,
+  lastAttemptAt: hoursBefore(0.4),
+  lastSuccessAt: hoursBefore(0.4),
+  lastError: null,
+  consecutiveFailures: 0,
+  articleCount: 6,
+  language: "en",
+  ...s,
+}));

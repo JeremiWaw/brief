@@ -2,9 +2,13 @@ import crypto from "node:crypto";
 import { query, one, tx, json } from "../db";
 import { safeFetch } from "../net/safe-fetch";
 import { parseFeed, type ParsedItem } from "../feeds/parse";
-import { normalizeForSearch, titleTokens } from "../text";
+import { titleTokens } from "../text";
 import { assignStoryKey, type ClusterRef } from "./cluster";
-import { effectiveCooldown, isEligible, nextEligibleAt, LEASE_SECONDS, MAX_ITEMS_PER_FETCH, RETENTION_DAYS, type Trigger } from "./policy";
+import { isNoise } from "./noise";
+import {
+  effectiveCooldown, isEligible, nextEligibleAt, EDITION_RETENTION_DAYS, LEASE_SECONDS, MAX_ITEM_AGE_HOURS, MAX_ITEMS_PER_FETCH, RETENTION_DAYS,
+  type Trigger,
+} from "./policy";
 
 type SourceRow = {
   id: string;
@@ -41,7 +45,7 @@ export type RefreshResponse = {
 const BATCH_SIZE = 8;
 const CONCURRENCY = 4;
 
-export async function loadCooldownConfig(ownerId: string) {
+async function loadCooldownConfig(ownerId: string) {
   const cats = await query<{ slug: string; default_cooldown_minutes: number }>(`select slug, default_cooldown_minutes from categories`);
   const defaults = Object.fromEntries(cats.map((c) => [c.slug, c.default_cooldown_minutes]));
   const pref = await one<{ category_cooldowns: unknown }>(`select category_cooldowns from user_preferences where owner_id = $1`, [ownerId]);
@@ -49,10 +53,6 @@ export async function loadCooldownConfig(ownerId: string) {
   return { defaults, overrides };
 }
 
-/**
- * One bounded refresh step. The client calls repeatedly while `remaining > 0`.
- * Each call leases at most BATCH_SIZE sources atomically, so concurrent devices never double-fetch.
- */
 export async function refreshStep(ownerId: string, trigger: Trigger): Promise<RefreshResponse> {
   await maybeCleanup(ownerId);
   const { defaults, overrides } = await loadCooldownConfig(ownerId);
@@ -102,10 +102,6 @@ export async function refreshStep(ownerId: string, trigger: Trigger): Promise<Re
   };
 }
 
-/**
- * Atomic lease: re-checks lease expiry and cooldown inside a single UPDATE, so concurrent requests from several
- * devices can never fetch the same source twice. Returns true if this caller now owns the lease.
- */
 export async function tryLease(ownerId: string, sourceId: string, token: string, cooldownMinutes: number): Promise<boolean> {
   const got = await one<{ id: string }>(
     `update sources set lease_until = now() + make_interval(secs => $3), lease_token = $2, last_attempt_at = now()
@@ -119,8 +115,8 @@ export async function tryLease(ownerId: string, sourceId: string, token: string,
 
 async function loadClusterPool(ownerId: string): Promise<ClusterRef[]> {
   const rows = await query<{ story_key: string; title: string }>(
-    `select story_key, title from articles where owner_id = $1 and sort_at > now() - interval '72 hours' order by sort_at desc limit 2000`,
-    [ownerId],
+    `select story_key, title from articles where owner_id = $1 and sort_at > now() - make_interval(hours => $2) order by sort_at desc limit 2000`,
+    [ownerId, MAX_ITEM_AGE_HOURS],
   );
   return rows.map((r) => ({ storyKey: r.story_key, tokens: titleTokens(r.title) }));
 }
@@ -132,13 +128,12 @@ function errorMessage(e: unknown): string {
   return `${err.message}${cause}`.slice(0, 300);
 }
 
-export async function ingestSource(ownerId: string, s: SourceRow, leaseToken: string, pool: ClusterRef[]): Promise<SourceResult> {
+async function ingestSource(ownerId: string, s: SourceRow, leaseToken: string, pool: ClusterRef[]): Promise<SourceResult> {
   try {
     const headers: Record<string, string> = {};
     if (s.etag) headers["if-none-match"] = s.etag;
     if (s.last_modified) headers["if-modified-since"] = s.last_modified;
     let res = await safeFetch(s.feed_url!, { headers, timeoutMs: 12_000 }).catch(async (e) => {
-      // One quick retry for transient network errors (not for blocked/oversized responses).
       if ((e as Error).name === "UnsafeUrlError" || (e as Error).name === "FetchLimitError") throw e;
       await new Promise((r) => setTimeout(r, 800));
       return safeFetch(s.feed_url!, { headers, timeoutMs: 8_000 });
@@ -154,12 +149,7 @@ export async function ingestSource(ownerId: string, s: SourceRow, leaseToken: st
     if (res.status >= 400) throw new Error(`HTTP ${res.status}`);
 
     const feed = await parseFeed(res.body, res.url);
-    const cutoff = Date.now() - RETENTION_DAYS * 86400_000;
-    const items = feed.items
-      .filter((i) => !i.publishedAt || i.publishedAt.getTime() > cutoff)
-      .sort((a, b) => (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0))
-      .slice(0, MAX_ITEMS_PER_FETCH)
-      .map((i) => (s.adapter === "google_news" ? splitGoogleNewsTitle(i) : i));
+    const items = selectItems(feed.items, Date.now()).map((i): Item => (s.adapter === "google_news" ? splitGoogleNewsTitle(i) : { ...i, publisher: null }));
 
     const inserted = await upsertArticles(ownerId, s, items, feed.language, pool);
     await markSuccess(s.id, leaseToken, res.headers.get("etag"), res.headers.get("last-modified"), feed.items.length, false);
@@ -175,36 +165,40 @@ export async function ingestSource(ownerId: string, s: SourceRow, leaseToken: st
   }
 }
 
-/** Google News titles end with " - Publisher"; keep the publisher as attribution. */
-function splitGoogleNewsTitle(i: ParsedItem): ParsedItem {
-  const idx = i.title.lastIndexOf(" - ");
-  if (idx < 15) return i;
-  const publisher = i.title.slice(idx + 3).trim();
-  return { ...i, title: i.title.slice(0, idx).trim(), author: publisher || i.author, snippet: "" };
+export function selectItems(items: ParsedItem[], now: number): ParsedItem[] {
+  const cutoff = now - MAX_ITEM_AGE_HOURS * 3_600_000;
+  return items
+    .filter((i) => (!i.publishedAt || i.publishedAt.getTime() > cutoff) && !isNoise(i))
+    .sort((a, b) => (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0))
+    .slice(0, MAX_ITEMS_PER_FETCH);
 }
 
-async function upsertArticles(ownerId: string, s: SourceRow, items: ParsedItem[], feedLang: string | null, pool: ClusterRef[]): Promise<number> {
+type Item = ParsedItem & { publisher: string | null };
+
+function splitGoogleNewsTitle(i: ParsedItem): Item {
+  const idx = i.title.lastIndexOf(" - ");
+  if (idx < 15) return { ...i, publisher: null };
+  return { ...i, title: i.title.slice(0, idx).trim(), publisher: i.title.slice(idx + 3).trim() || null, snippet: "" };
+}
+
+async function upsertArticles(ownerId: string, s: SourceRow, items: Item[], feedLang: string | null, pool: ClusterRef[]): Promise<number> {
   if (!items.length) return 0;
   return tx(async (db) => {
     let inserted = 0;
     for (const it of items) {
       const storyKey = assignStoryKey(it.title, pool);
-      const ref = pool[pool.length - 1]; // pushed synchronously by assignStoryKey
-      const fetchedAt = new Date();
-      const sortAt = it.publishedAt ?? fetchedAt;
+      const ref = pool[pool.length - 1];
       const rows = await db.query<{ id: string }>(
-        `insert into articles(owner_id, source_id, external_id, url, canonical_url, title, snippet, image_url, author, language,
-                              category_slug, published_at, fetched_at, sort_at, story_key, search_text)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+        `insert into articles(owner_id, source_id, external_id, url, canonical_url, title, snippet, publisher, language, category_slug, sort_at, story_key)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
          on conflict do nothing returning id`,
         [
-          ownerId, s.id, it.externalId, it.url, it.canonicalUrl, it.title, it.snippet, it.imageUrl, it.author,
-          s.language ?? feedLang, s.category_slug, it.publishedAt, fetchedAt, sortAt, storyKey,
-          normalizeForSearch(`${it.title} ${it.snippet} ${it.author ?? ""}`),
+          ownerId, s.id, it.externalId, it.url, it.canonicalUrl, it.title, it.snippet, it.publisher,
+          s.language ?? feedLang, s.category_slug, it.publishedAt ?? new Date(), storyKey,
         ],
       );
       if (rows.length) inserted++;
-      else pool.splice(pool.indexOf(ref), 1); // already stored: don't let a duplicate seed the cluster pool
+      else pool.splice(pool.indexOf(ref), 1);
     }
     return inserted;
   });
@@ -220,7 +214,6 @@ async function markSuccess(id: string, leaseToken: string, etag: string | null, 
   );
 }
 
-/** Retention: runs at most hourly, only as part of a refresh request (no background jobs). */
 async function maybeCleanup(ownerId: string) {
   const claimed = await one<{ owner_id: string }>(
     `update user_preferences set last_cleanup_at = now()
@@ -229,7 +222,7 @@ async function maybeCleanup(ownerId: string) {
   );
   if (!claimed) return;
   await query(`delete from articles where owner_id = $1 and sort_at < now() - make_interval(days => $2)`, [ownerId, RETENTION_DAYS]);
-  await query(`delete from daily_briefs where owner_id = $1 and created_at < now() - make_interval(days => $2)`, [ownerId, RETENTION_DAYS]);
+  await query(`delete from editions where owner_id = $1 and edition_date < current_date - $2::int`, [ownerId, EDITION_RETENTION_DAYS]);
   await query(`delete from sessions where expires_at < now()`);
   await query(`delete from rate_limits where window_start < now() - interval '1 day'`);
   await query(`delete from ai_usage where day < current_date - 60`);

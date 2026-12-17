@@ -69,7 +69,6 @@ export function RefreshController({ lastRefresh, lang, autoOnOpen = true }: { la
         setState({ phase: "done", newArticles, failed: all.filter((r) => !r.ok), checked: all.length, nextEligibleAt: next });
         if (newArticles > 0 || all.length > 0) router.refresh();
       } catch (e) {
-        // fetch() rejects with a TypeError on network failure; HTTP errors are thrown above with a translated message.
         setState({ phase: "error", message: e instanceof TypeError || e instanceof SyntaxError ? t.network : (e as Error).message || t.network });
       } finally {
         running.current = false;
@@ -80,8 +79,7 @@ export function RefreshController({ lastRefresh, lang, autoOnOpen = true }: { la
 
   useEffect(() => {
     if (!autoOnOpen) return;
-    // On-open refresh once per app open (the server still enforces per-source cooldowns across devices).
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       let last = 0;
       try {
         last = Number(sessionStorage.getItem(OPEN_KEY) ?? 0);
@@ -89,7 +87,7 @@ export function RefreshController({ lastRefresh, lang, autoOnOpen = true }: { la
       } catch {}
       if (Date.now() - last > 10 * 60_000) void run("open");
     }, 0);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [autoOnOpen, run]);
 
   let label: React.ReactNode = t.updated(rel(lastRefresh, lang));
@@ -104,7 +102,6 @@ export function RefreshController({ lastRefresh, lang, autoOnOpen = true }: { la
 
   return (
     <div className="relative flex items-center gap-2 text-sm">
-      {/* "N min ago" can tick over between server render and hydration. */}
       <span className="text-ink-3 hidden sm:inline" aria-live="polite" suppressHydrationWarning>{label}</span>
       <span className="sr-only sm:hidden" aria-live="polite" suppressHydrationWarning>{label}</span>
       {failed.length > 0 ? (

@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Slots } from "@/lib/db";
 
-/**
- * Supabase's transaction pooler breaks when postgres.js pipelines queries on one connection, so Brief never lets more
- * statements run than there are connections. Production pages fire many queries in parallel; this is the guard.
- */
 describe("in-flight query cap", () => {
   it("never runs more than the pool size at once, and runs everything", async () => {
     const slots = new Slots(3);

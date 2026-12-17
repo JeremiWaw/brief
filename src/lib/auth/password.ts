@@ -1,14 +1,12 @@
 import crypto from "node:crypto";
 
-// N = 2^17, r = 8, p = 1: OWASP's recommended scrypt work factor (~128 MiB per hash). Older hashes keep their own parameters.
-const N = 131072, R = 8, P = 1, KEYLEN = 32;
+const OWASP_SCRYPT_COST = 131072, SCRYPT_BLOCK_SIZE = 8, SCRYPT_PARALLELISM = 1, KEYLEN = 32;
 const MAXMEM = 256 * 1024 * 1024;
 
-/** Format: scrypt:N:r:p:saltB64url:hashB64url (no "$", which env loaders may expand). */
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16);
-  const hash = crypto.scryptSync(password, salt, KEYLEN, { N, r: R, p: P, maxmem: MAXMEM });
-  return `scrypt:${N}:${R}:${P}:${salt.toString("base64url")}:${hash.toString("base64url")}`;
+  const hash = crypto.scryptSync(password, salt, KEYLEN, { N: OWASP_SCRYPT_COST, r: SCRYPT_BLOCK_SIZE, p: SCRYPT_PARALLELISM, maxmem: MAXMEM });
+  return `scrypt:${OWASP_SCRYPT_COST}:${SCRYPT_BLOCK_SIZE}:${SCRYPT_PARALLELISM}:${salt.toString("base64url")}:${hash.toString("base64url")}`;
 }
 
 export function verifyPassword(password: string, stored: string): boolean {
@@ -17,7 +15,6 @@ export function verifyPassword(password: string, stored: string): boolean {
   const [, n, r, p, saltB64, hashB64] = parts;
   const expected = Buffer.from(hashB64, "base64url");
   if (expected.length < 16) return false;
-  // Parameters come from the operator's env, but bound them anyway so a malformed value cannot exhaust memory.
   if (!/^\d+$/.test(n) || Number(n) < 16384 || Number(n) > 1_048_576 || Number(r) > 16 || Number(p) > 4) return false;
   let actual: Buffer;
   try {

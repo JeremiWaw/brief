@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE } from "@/lib/auth/cookie";
 
-/** Optimistic check only: real authorization happens server-side in every page, action and route handler. */
 export function proxy(req: NextRequest) {
   const hasSession = req.cookies.has(SESSION_COOKIE);
   if (!hasSession) {
@@ -15,6 +14,5 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  // Everything except the public demo, login, static assets and metadata files.
   matcher: ["/((?!demo|login|_next/static|_next/image|favicon.ico|robots.txt|icon|apple-icon).*)"],
 };

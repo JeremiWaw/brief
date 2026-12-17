@@ -22,10 +22,6 @@ const USER_AGENT =
 
 type LookupCb = (err: NodeJS.ErrnoException | null, address: string | dns.LookupAddress[], family?: number) => void;
 
-/**
- * DNS lookup that rejects non-public addresses. Used at socket connect time so that
- * the IP actually connected to is the IP that was validated (prevents DNS rebinding).
- */
 function guardedLookup(hostname: string, options: dns.LookupOptions, cb: LookupCb) {
   dns.lookup(hostname, { ...options, all: true, order: "ipv4first" }, (err, addresses) => {
     if (err) return cb(err, []);
@@ -54,7 +50,6 @@ function getAgent() {
   return agent;
 }
 
-/** Validates scheme, credentials, port and literal-IP hosts. DNS names are validated at connect time. */
 export function assertSafeUrl(raw: string | URL): URL {
   let url: URL;
   try {
@@ -87,16 +82,12 @@ export type SafeFetchOptions = {
 
 export type SafeFetchResult = {
   status: number;
-  url: string; // final URL after redirects
+  url: string;
   headers: Headers;
   body: string;
   notModified: boolean;
 };
 
-/**
- * Fetches an untrusted URL with: scheme/host validation, per-hop redirect validation,
- * connect-time IP validation, overall timeout, and a response size cap.
- */
 export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Promise<SafeFetchResult> {
   const timeoutMs = opts.timeoutMs ?? 10_000;
   const maxBytes = opts.maxBytes ?? 3 * 1024 * 1024;

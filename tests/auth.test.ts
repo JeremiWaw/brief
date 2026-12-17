@@ -3,7 +3,6 @@ import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import type * as DbMod from "@/lib/db";
 
-// Minimal stand-ins for Next's request APIs: one cookie jar, fixed client IP.
 const jar = new Map<string, string>();
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -46,7 +45,6 @@ describe("owner sign-in", () => {
     expect(res.ok).toBe(true);
     const user = await getSession();
     expect(user?.email).toBe("owner@example.com");
-    // Only a hash of the token is stored.
     const token = [...jar.values()][0];
     const row = await db.one<{ token_hash: string }>(`select token_hash from sessions`);
     expect(row!.token_hash).not.toBe(token);
@@ -94,13 +92,13 @@ describe("owner sign-in", () => {
     const before = await count();
     await logout();
     expect(await getSession()).toBeNull();
-    expect(await count()).toBe(before - 1); // only this device's session
+    expect(await count()).toBe(before - 1);
   });
 
   it("rate-limits repeated failures per client IP", async () => {
     const { login } = await import("@/lib/auth/session");
     for (let i = 0; i < 8; i++) await login("owner@example.com", "wrong passphrase!!");
     const last = await login("owner@example.com", PASS);
-    expect(last).toEqual({ ok: false, error: "rate_limited" }); // even the right password is refused while limited
+    expect(last).toEqual({ ok: false, error: "rate_limited" });
   });
 });

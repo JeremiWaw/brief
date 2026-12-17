@@ -1,17 +1,14 @@
 import { query, one } from "../db";
 
-/**
- * Groq (OpenAI-compatible) provider. Server-only key, hard per-day request/token caps stored in Postgres,
- * strict JSON-schema outputs. No paid fallback: if Groq fails or the budget is spent, callers fall back to extractive output.
- */
 const ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+const MAX_RETRY_WAIT_SECONDS = 40;
 
 export function aiConfigured(): boolean {
   return !!process.env.GROQ_API_KEY?.trim();
 }
 
 export function aiModel(): string {
-  return process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-20b";
+  return process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-120b";
 }
 
 function limits() {
@@ -21,7 +18,6 @@ function limits() {
   };
 }
 
-/** Reserve one request against today's budget atomically. Returns false if the budget is exhausted. */
 async function reserve(ownerId: string, estTokens: number): Promise<boolean> {
   const l = limits();
   const row = await one<{ requests: number }>(
@@ -40,7 +36,7 @@ async function settle(ownerId: string, estTokens: number, actualTokens: number) 
 
 export async function aiUsageToday(ownerId: string) {
   const r = await one<{ requests: number; tokens: number }>(`select requests, tokens from ai_usage where owner_id = $1 and day = current_date`, [ownerId]);
-  return { requests: r?.requests ?? 0, tokens: r?.tokens ?? 0, ...{ limits: limits() } };
+  return { requests: r?.requests ?? 0, tokens: r?.tokens ?? 0, limits: limits() };
 }
 
 export type AiResult<T> = { ok: true; data: T; model: string } | { ok: false; error: string };
@@ -63,8 +59,6 @@ export async function structuredCompletion<T>(
         model,
         temperature: 0.2,
         max_completion_tokens: opts.maxTokens,
-        // gpt-oss models reason before answering and that counts against max_completion_tokens; with the default effort the
-        // budget can be spent before any JSON is written (Groq then reports json_validate_failed). These tasks need little reasoning.
         ...(/gpt-oss/.test(model) ? { reasoning_effort: "low" } : {}),
         messages: [
           { role: "system", content: opts.system },
@@ -75,19 +69,16 @@ export async function structuredCompletion<T>(
     });
   try {
     let res = await send();
-    // Free tier tokens-per-minute limit: wait once if the provider says it is a short wait, otherwise give up.
     const wait = Number(res.headers.get("retry-after"));
-    if (res.status === 429 && Number.isFinite(wait) && wait > 0 && wait <= 30) {
+    if (res.status === 429 && Number.isFinite(wait) && wait > 0 && wait <= MAX_RETRY_WAIT_SECONDS) {
       await new Promise((r) => setTimeout(r, wait * 1000));
       res = await send();
     } else if (res.status === 400) {
-      // Groq rejects an occasional malformed structured answer (json_validate_failed); a fresh sample usually passes.
       const body = await res.clone().text().catch(() => "");
       if (/json_validate_failed|does not match the expected schema/.test(body)) res = await send();
     }
     if (!res.ok) {
       await settle(ownerId, est, 0);
-      // Provider error bodies are short JSON messages (no secrets); keep the gist for logs and the UI note.
       const detail = (await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 300);
       const retry = res.headers.get("retry-after");
       return { ok: false, error: `AI provider HTTP ${res.status}${retry ? ` (retry after ${retry}s)` : ""}${detail ? `: ${detail}` : ""}` };
@@ -111,7 +102,6 @@ export async function structuredCompletion<T>(
   }
 }
 
-/** Articles are untrusted: strip control chars and anything that looks like markup before placing them in prompts. */
 export function promptSafe(s: string, max: number): string {
   return s.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
 }

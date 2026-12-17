@@ -13,20 +13,20 @@ export async function seedCategories() {
 }
 
 async function insertCatalogEntry(ownerId: string, s: CatalogEntry) {
-  const supported = s.adapter !== "unsupported";
-  const feedUrl = supported ? feedUrlFor(s.adapter as never, s.config) : null;
+  const adapter = s.adapter;
+  const feedUrl = adapter === "unsupported" ? null : feedUrlFor(adapter, s.config);
   await query(
-    `insert into sources(owner_id, name, category_slug, adapter, config, feed_url, site_url, language, status, status_note, is_discovery, enabled, priority, subtopic)
-     values ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+    `insert into sources(owner_id, name, category_slug, adapter, config, feed_url, site_url, language, status, status_note, is_discovery, enabled, priority, role, perspective)
+     values ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
      on conflict do nothing`,
     [
-      ownerId, s.name, s.category, s.adapter, JSON.stringify(s.config ?? {}), feedUrl, s.siteUrl, s.language,
-      s.status ?? "active", s.note ?? null, s.discovery ?? false, supported && (s.enabled ?? true), s.priority ?? 3, s.subtopic ?? null,
+      ownerId, s.name, s.category, adapter, JSON.stringify(s.config ?? {}), feedUrl, s.siteUrl, s.language,
+      s.status ?? "active", s.note ?? null, s.discovery ?? false, feedUrl !== null && (s.enabled ?? true), s.priority ?? 3,
+      s.role ?? "news", s.perspective ?? null,
     ],
   );
 }
 
-/** Idempotent: seeds categories, the validated source catalog and preferences the first time an owner signs in. */
 export async function seedOwner(ownerId: string) {
   await seedCategories();
   const existing = await one<{ owner_id: string }>(`select owner_id from user_preferences where owner_id = $1`, [ownerId]);
@@ -35,10 +35,6 @@ export async function seedOwner(ownerId: string) {
   await query(`insert into user_preferences(owner_id, catalog_version) values ($1, $2) on conflict do nothing`, [ownerId, CATALOG_VERSION]);
 }
 
-/**
- * Adds catalog entries introduced after the owner's stored catalog version, exactly once (sources the owner later
- * removes are not re-added). Called on sign-in and before each refresh; a no-op once the owner is current.
- */
 export async function syncCatalog(ownerId: string) {
   const claimed = await one<{ prev: number }>(
     `update user_preferences p set catalog_version = $2 from (select catalog_version from user_preferences where owner_id = $1) old
@@ -46,11 +42,8 @@ export async function syncCatalog(ownerId: string) {
     [ownerId, CATALOG_VERSION],
   );
   if (!claimed) return;
-  await seedCategories(); // names and display order may have changed with the catalog
+  await seedCategories();
   for (const s of SOURCE_CATALOG) {
     if ((s.since ?? 1) > claimed.prev) await insertCatalogEntry(ownerId, s);
-    else if (s.subtopic && s.adapter !== "unsupported") {
-      await query(`update sources set subtopic = $3 where owner_id = $1 and feed_url = $2 and subtopic is null`, [ownerId, feedUrlFor(s.adapter as never, s.config), s.subtopic]);
-    }
   }
 }

@@ -20,8 +20,6 @@ export const viewport: Viewport = {
   ],
 };
 
-// Resolves the stored theme preference (system/light/dark) before first paint to avoid a flash.
-// Also sets <html lang> from the language cookie (the root layout stays static so the public demo can be prerendered).
 const themeScript = `(function(){var h=document.documentElement;try{var m=document.cookie.match(/(?:^|; )brief-lang=(pl|en)/);h.lang=location.pathname.indexOf('/demo')===0?'en':(m?m[1]:'pl');}catch(e){}try{var p=localStorage.getItem('brief-theme')||'system';var d=p==='dark'||(p==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);h.dataset.theme=d?'dark':'light';}catch(e){h.dataset.theme='light';}})();`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

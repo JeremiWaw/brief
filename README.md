@@ -1,27 +1,23 @@
 # Brief
 
-A calm, private morning news hub: one place to read the stories that matter to you without visiting dozens of sites or using
-social media. Apple News–inspired layout — a compact recap first, an editorial magazine below — built for one private owner, plus an
-isolated public demo with fictional stories.
+A private, personal newsletter. Brief reads your sources and writes you an edition: what actually happened in each field, as
+plain facts, without drama, filler or clickbait. Source links sit under every story for when you want the full article.
 
-- **Today**: date and greeting, refresh status, *N new since your last visit* (links to them), a compact daily recap, Top Stories
-  and one line per watch with new matches.
-- **Recap**: daily and weekly recaps per category in a scannable format (Sports: results, transfers, standings; Music: releases,
-  videos, promotion; Business: deals, companies, markets…), AI-written when available, otherwise a clearly labeled headline list.
-- **Polish / English**: Polish by default; applies to the interface, recaps and AI summaries. Other-language headlines are
-  AI-translated (marked) when AI is available, otherwise badged; optionally hidden.
-- **Feed**: unified or per-category, source filter, newest/most-relevant sort, grid/list view, near-duplicate stories grouped with
-  “also covered by” links.
-- **Watchlist**: topics, companies, products and events matched on whole words (diacritic-insensitive) across all stored stories,
-  optional “boost in rankings”, and optional discovery via a Google News query.
-- **Search**: over stored stories only (last 30 days); it never claims to search the web.
-- **Sources**: 49 validated feeds out of the box, across 11 categories incl. Sports and Music (see [SOURCE_STATUS.md](SOURCE_STATUS.md)), add any site/feed/YouTube channel/
-  GitHub repo/Steam game by URL, per-source health, priority, category, enable/disable.
-- **Refresh on demand only**: when you open Brief or press Refresh. The server enforces per-category cooldowns (configurable)
-  identically across devices. No cron, no background polling.
-- **AI (optional, free tier)**: Groq with strict JSON-schema output, daily request/token caps, cached by content hash, citations
-  validated against real article IDs. Without a key everything still works with the extractive digest.
-- Light/dark/system theme, responsive from 375 px phones to desktop, keyboard accessible, reduced-motion aware.
+- **Today**: the daily edition (last 24 h), one section per category, a few stories each: neutral headline, short factual summary,
+  importance, a marker for stories about the teams, people and companies you follow, and collapsed source links.
+- **Commentary (optional, per section)**: labelled takes from sources you mark as commentary, e.g. left and right for politics,
+  expert for sports and geopolitics. The label comes from the source, never from the AI.
+- **Week**: the weekly newsletter, built from the week's daily editions. The running week is a list; after Sunday the AI writes the
+  full summary of what changed (under *Last week*).
+- **Follows**: teams, people, companies; matched on whole words (diacritic-insensitive), prioritised and marked, optionally also
+  searched via a Google News query.
+- **Sources**: 54 validated feeds incl. 8 commentary sources ([SOURCE_STATUS.md](SOURCE_STATUS.md)); add any site/feed/YouTube
+  channel/GitHub repo/Steam game by URL; per-source role (news/commentary), perspective label, priority, health.
+- **Less noise**: items older than 48 h, live blogs, quizzes, horoscopes, galleries, sponsored posts, podcasts and betting tips are
+  dropped at ingest; articles are kept only 3 days as input, editions (with their links) 60 days.
+- **AI (free tier)**: Groq `openai/gpt-oss-120b`, one daily edition per day and one weekly edition per finished week (about
+  5–7 requests a day of the 100 allowed). Without a key, or if it fails, a clearly labelled headline edition is shown.
+- **Polish / English** interface and editions (Polish default); light/dark theme; responsive from 375 px phones to desktop.
 
 ## Stack
 
@@ -92,15 +88,16 @@ Browser ──(open app / Refresh)──▶ POST /api/refresh  ── auth + rat
                                        │ safeFetch (SSRF-safe, conditional GET, 3 MB/12 s caps) → parseFeed → sanitize
                                        │ canonical URL + guid dedup, near-title clustering, upsert in a transaction
                                        └▶ client repeats while remaining > 0, then router.refresh()
-Server components ──▶ repo.ts (owner-scoped SQL) ──▶ rank.ts (recency × priority × interests × coverage) ──▶ views
+Server components ──▶ getEdition (cached AI or extractive edition, never calls AI)
+Browser ──(edition pending)──▶ POST /api/edition ──▶ generateEdition (one run per edition, Groq, cited refs only) ──▶ editions
 ```
 
 - `src/lib/net/safe-fetch.ts` – http(s) only, no credentials/odd ports, literal-IP checks, **connect-time DNS validation**
   (blocks private, loopback, link-local/metadata, CGNAT, IPv4-mapped), per-hop redirect validation, byte/time caps.
 - `src/lib/feeds/` – RSS/Atom parsing (entity declarations refused), adapters (RSS, Google News query, YouTube, GitHub releases,
   Steam), feed autodiscovery for *Add source*.
-- `src/lib/ingest/` – cooldown/backoff policy (pure), leases, clustering, retention cleanup (30 days, run during refresh, at most hourly).
-- `src/lib/recap.ts`, `src/lib/topics.ts`, `src/lib/ai/` – daily/weekly recaps (extractive or AI), category line types and sub-topics, headline translation, per-article summary in the reader's language.
+- `src/lib/ingest/` – cooldown/backoff policy (pure), leases, clustering, noise filter, retention cleanup (articles 3 days, editions 60 days; run during refresh, at most hourly).
+- `src/lib/edition/` – candidate selection, extractive and AI builders (daily from articles, weekly from daily editions), storage and caching; `src/lib/ai/provider.ts` – Groq client with daily caps.
 - `src/lib/i18n.ts` – all interface strings in Polish and English.
 - `src/lib/auth/` – single-owner allowlist from env, scrypt, DB sessions (SHA-256 of a random token in an HttpOnly cookie), login rate
   limiting, same-origin checks on API POSTs; server actions and pages re-check the session.
@@ -109,16 +106,13 @@ Server components ──▶ repo.ts (owner-scoped SQL) ──▶ rank.ts (recenc
 
 ## Limitations (honest list)
 
-- Coverage is limited to the feeds in Settings; Brief never claims comprehensive coverage. 6 catalog candidates are unsupported
-  (no public feed, login or bot blocking) and are shown as such. Google News query sources are unofficial and may break.
-- Brief stores headlines, publisher snippets and image links only. There is no reader mode: full text is read on the publisher's site.
-  AI summaries are explicitly based on headline + snippet only.
-- AI is optional and limited by the Groq free tier (`openai/gpt-oss-20b`: about 100 requests and 200K tokens per day at the time of
-  checking); Brief caps its own usage below that and falls back to the extractive digest.
-- Without AI, recaps list publisher headlines (typed by keyword rules) and other-language headlines keep their language with a badge.
-- Sports standings/scores appear only when a headline states them; there is no sports data API.
-- Single owner by design. There is no sign-up, password reset or multi-user support; change the password by replacing the env hash.
-- Not implemented (P1/P2): reader/focus mode, adaptive recommendations beyond simple feedback weighting, automatic AI
-  categorization, website monitoring, Reddit/Facebook/X/newsletter ingestion, multi-source synthesis, change detection, translation.
+- Coverage is limited to the feeds in Settings; Brief never claims comprehensive coverage. Google News query sources are unofficial
+  and may break. Some candidates are unsupported (no public feed, login or bot blocking) and are listed as such.
+- Brief stores headlines and publisher snippets only, never full text; AI summaries are based on those, so details can be thin.
+- AI output is checked (only cited items, links from stored articles, take labels from sources) but can still misstate details, and
+  takes from short commentary snippets are the least reliable part. Polish grammar is occasionally off.
+- Groq free tier (checked 2026-12-18): 10 requests/min, 100/day, 8K tokens/min, 200K tokens/day. Production and local runs share it.
+- No sports data API: scores appear only when a source states them; standings are links to official tables.
+- Single owner by design: no sign-up or password reset; change the password by replacing the env hash.
 
 See [PROGRESS.md](PROGRESS.md) for detailed status and next steps.

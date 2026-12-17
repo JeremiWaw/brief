@@ -22,19 +22,13 @@ async function validateFeed(adapter: AdapterKind, config: Record<string, string>
   return { adapter, config, feedUrl, title: feed.title, siteUrl: feed.siteUrl, language: feed.language, itemCount: feed.items.length, sampleTitles: feed.items.slice(0, 20).map((i) => i.title) };
 }
 
-/**
- * Turns user input (site URL, feed URL, YouTube channel, GitHub repo, Steam app) into a validated feed.
- * Uses only public feed endpoints and standard <link rel="alternate"> autodiscovery.
- */
 export async function discoverFeed(input: string): Promise<Discovered> {
   const raw = input.trim();
 
-  // GitHub "owner/repo" shorthand or URL → releases Atom
   const gh = /^(?:https?:\/\/github\.com\/)?([\w.-]+\/[\w.-]+?)(?:\.git)?\/?(?:releases\/?)?$/i.exec(raw);
   if (gh && (raw.includes("github.com") || /^[\w.-]+\/[\w.-]+$/.test(raw))) {
     return validateFeed("github_releases", { repo: gh[1] });
   }
-  // Steam store app URL or "steam:730"
   const steam = /store\.steampowered\.com\/(?:app|news\/app)\/(\d+)/i.exec(raw) ?? /^steam:(\d+)$/i.exec(raw);
   if (steam) return validateFeed("steam_news", { appId: steam[1] });
 

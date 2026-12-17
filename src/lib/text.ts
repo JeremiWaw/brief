@@ -4,7 +4,7 @@ const NAMED_ENTITIES: Record<string, string> = {
   bull: "•", middot: "·", copy: "©", reg: "®", trade: "™", euro: "€", oacute: "ó", eacute: "é",
 };
 
-export function decodeEntities(s: string): string {
+function decodeEntities(s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, code: string) => {
     if (code[0] === "#") {
       const n = code[1] === "x" || code[1] === "X" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
@@ -19,7 +19,6 @@ export function decodeEntities(s: string): string {
   });
 }
 
-/** Converts untrusted HTML into plain text. Output is always rendered as text (React-escaped), never as HTML. */
 export function htmlToText(html: string | undefined | null, maxLen = 600): string {
   if (!html) return "";
   let s = String(html)
@@ -29,7 +28,6 @@ export function htmlToText(html: string | undefined | null, maxLen = 600): strin
     .replace(/<\/(p|div|li|h\d)>/gi, " ")
     .replace(/<[^>]*>/g, " ");
   s = decodeEntities(s);
-  // Decode once more for double-escaped feeds, then drop any tags that surfaced.
   if (/&[a-z#0-9]+;/i.test(s)) s = decodeEntities(s);
   s = s.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
   if (s.length > maxLen) {
@@ -40,14 +38,17 @@ export function htmlToText(html: string | undefined | null, maxLen = 600): strin
   return s;
 }
 
-/** Lowercase, strip diacritics (incl. Polish ł), collapse whitespace. Used for search and matching. */
-export function normalizeForSearch(s: string): string {
+export function fold(s: string): string {
   return s
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/ł/g, "l")
     .replace(/Ł/g, "L")
-    .toLowerCase()
+    .toLowerCase();
+}
+
+export function normalizeForSearch(s: string): string {
+  return fold(s)
     .replace(/[^\p{L}\p{N}+#.\s-]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -55,7 +56,6 @@ export function normalizeForSearch(s: string): string {
 
 const TRACKING_PARAMS = /^(utm_[a-z]+|fbclid|gclid|dclid|mc_cid|mc_eid|igshid|ref|ref_src|cmpid|ncid|ocid|__twitter_impression|_hsenc|_hsmi|at_medium|at_campaign|CMP|src|rss|feed|guccounter)$/i;
 
-/** Canonicalizes an article URL for dedup: https, lowercase host without www, no tracking params or fragment. */
 export function canonicalizeUrl(raw: string): string | null {
   let u: URL;
   try {
@@ -79,7 +79,6 @@ export function canonicalizeUrl(raw: string): string | null {
   return u.toString();
 }
 
-/** Only allow http(s) links to be rendered. */
 export function safeHref(raw: string | null | undefined): string | null {
   if (!raw) return null;
   try {
@@ -107,7 +106,6 @@ export function titleTokens(title: string): Set<string> {
   );
 }
 
-/** Conservative near-duplicate test for headlines (Jaccard over content tokens). */
 export function titlesSimilar(a: Set<string>, b: Set<string>, threshold = 0.6): boolean {
   if (a.size < 3 || b.size < 3) return false;
   let inter = 0;
@@ -126,7 +124,6 @@ export function firstSentence(s: string, max = 220): string {
   return out.length > max ? htmlToText(out, max) : out;
 }
 
-/** Drops boilerplate (newsletter plugs, "Comments" links, "The post … appeared first on …"). */
 export function cleanSnippet(s: string): string {
   const out = s
     .replace(/\s*Sign up (for|to) [^.]{0,80}?(email|newsletter)\b/gi, ". ")
@@ -140,7 +137,6 @@ export function cleanSnippet(s: string): string {
 const POLISH_CHARS = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/;
 const POLISH_WORDS = /(^|\s)(i|w|z|na|się|nie|do|jest|dla|po|że|od|przez|jak)(\s|$)/i;
 
-/** Rough language guess for feeds without <language>: Polish if most titles look Polish, else English. */
 export function guessLanguage(titles: string[]): "pl" | "en" | null {
   const sample = titles.filter(Boolean).slice(0, 20);
   if (!sample.length) return null;

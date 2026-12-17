@@ -1,4 +1,3 @@
-// Usage: node scripts/shots.mjs <outDir> <path1> [path2...]   (BASE_URL, OWNER_EMAIL, OWNER_PASSWORD env; DEMO=1 skips login)
 import { chromium } from "playwright";
 import fs from "node:fs";
 const [outDir, ...paths] = process.argv.slice(2);
@@ -23,7 +22,6 @@ for (const [name, viewport, scheme] of [["desktop", { width: 1440, height: 1000 
     await page.waitForTimeout(800);
     const file = `${outDir}/${name}${p.replace(/[^a-z0-9]+/gi, "_")}.png`;
     await page.screenshot({ path: file, fullPage: process.env.FULL === "1" });
-    // detect horizontal overflow
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     console.log(file, overflow > 0 ? `HORIZONTAL OVERFLOW ${overflow}px` : "");
   }

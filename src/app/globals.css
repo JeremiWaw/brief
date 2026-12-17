@@ -8,7 +8,7 @@
   --surface-2: #f2f0ec;
   --ink: #16161a;
   --ink-2: #55555e;
-  --ink-3: #7a7a84;
+  --ink-3: #66666f;
   --rule: #e4e1db;
   --accent: #c41e3a;
   --accent-ink: #ffffff;
@@ -79,7 +79,7 @@ body {
   font-weight: 600;
   letter-spacing: -0.012em;
   line-height: 1.12;
-  text-wrap: balance;
+  text-wrap: pretty;
 }
 
 .kicker {

@@ -1,22 +1,6 @@
 import { z } from "zod";
 
-/**
- * Adapters resolve a source's config into a feed URL. All supported adapters end up as RSS/Atom,
- * fetched through safeFetch and parsed by parseFeed.
- */
-export const ADAPTERS = ["rss", "google_news", "youtube", "github_releases", "steam_news"] as const;
-export type AdapterKind = (typeof ADAPTERS)[number];
-
-export const ADAPTER_LABELS: Record<AdapterKind | "unsupported", string> = {
-  rss: "RSS / Atom",
-  google_news: "Google News query RSS (unofficial)",
-  youtube: "YouTube channel feed",
-  github_releases: "GitHub releases Atom",
-  steam_news: "Steam news RSS",
-  unsupported: "Unsupported",
-};
-
-export const adapterConfigSchemas = {
+const adapterConfigSchemas = {
   rss: z.object({ url: z.string().url() }),
   google_news: z.object({
     query: z.string().min(2).max(300),
@@ -26,7 +10,9 @@ export const adapterConfigSchemas = {
   youtube: z.object({ channelId: z.string().regex(/^UC[\w-]{22}$/) }),
   github_releases: z.object({ repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/) }),
   steam_news: z.object({ appId: z.string().regex(/^\d{1,10}$/) }),
-} satisfies Record<AdapterKind, z.ZodType>;
+} satisfies Record<string, z.ZodType>;
+
+export type AdapterKind = keyof typeof adapterConfigSchemas;
 
 export function feedUrlFor(adapter: AdapterKind, config: unknown): string {
   switch (adapter) {

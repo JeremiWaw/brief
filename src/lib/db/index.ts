@@ -9,19 +9,12 @@ export type Db = {
 
 const g = globalThis as unknown as { __briefSql?: Sql; __briefMigrated?: Promise<void>; __briefSlots?: Slots };
 
-export function connectionString(): string {
+function connectionString(): string {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set. See .env.example.");
   return url;
 }
 
-/**
- * At most one statement in flight per connection. postgres.js pipelines extra queries onto busy connections, and Supabase's
- * transaction pooler (the right pooler for serverless: many cheap client connections) can route pipelined messages to
- * different server connections, leaving queries waiting forever (production, 2026-12-16). Capping in-flight work at the pool
- * size means a query always finds a free connection, so nothing is ever pipelined. (The session pooler avoids pipelining
- * problems but allows only 15 clients on the free plan, which paused serverless instances exhaust.)
- */
 export class Slots {
   private waiting: (() => void)[] = [];
   private used = 0;
@@ -33,7 +26,7 @@ export class Slots {
       return await fn();
     } finally {
       const next = this.waiting.shift();
-      if (next) next(); // hand the slot over directly
+      if (next) next();
       else this.used--;
     }
   }
@@ -44,7 +37,6 @@ export class Slots {
 
 const POOL_MAX = Number(process.env.DATABASE_POOL_MAX ?? 3);
 
-/** Upper bound for a single query: a stalled database fails the request quickly instead of hanging until the platform limit. */
 const QUERY_TIMEOUT_MS = 20_000;
 
 function withTimeout<T>(p: Promise<T>): Promise<T> {
@@ -66,16 +58,11 @@ function getSql(): Sql {
     const max = poolSize(url);
     g.__briefSlots = new Slots(max);
     g.__briefSql = postgres(url, {
-      // PGlite socket server is single-connection. prepare:false is required by the transaction pooler.
       max,
       prepare: false,
-      // Serverless instances are paused between requests; close idle connections quickly and recycle long-lived ones.
       idle_timeout: 5,
       max_lifetime: 60,
       connect_timeout: 10,
-      // On each new connection postgres.js normally queries pg_type for array types, and that query can go out together
-      // with the first real one (pipelined), which the transaction pooler mishandles. Brief's queries cast arrays
-      // explicitly ($1::text[], $2::uuid[]), so the lookup isn't needed.
       fetch_types: false,
       ssl: local || /sslmode=disable/.test(url) ? false : "require",
       onnotice: () => {},
@@ -86,11 +73,9 @@ function getSql(): Sql {
 
 function slots(): Slots {
   getSql();
-  // Also covers a pool created by an older module version (dev hot reload keeps globalThis).
   return (g.__briefSlots ??= new Slots(poolSize(connectionString())));
 }
 
-/** Each top-level query and each whole transaction holds one slot; statements inside a transaction run on its connection. */
 function pooled(sql: Sql): { db: Db; transaction: <T>(fn: (db: Db) => Promise<T>) => Promise<T> } {
   const inner = wrap(sql);
   return {
@@ -126,7 +111,6 @@ export async function query<T = Record<string, unknown>>(text: string, params: u
   return pooled(sql).db.query<T>(text, params);
 }
 
-/** For tests: statements currently holding a connection (never exceeds the pool size). */
 export function inFlight(): number {
   return g.__briefSlots?.inFlight ?? 0;
 }
@@ -141,7 +125,6 @@ export async function tx<T>(fn: (db: Db) => Promise<T>): Promise<T> {
   return pooled(sql).transaction(fn);
 }
 
-/** jsonb may arrive as a string depending on driver/server; normalize. */
 export function json<T>(v: unknown, fallback: T): T {
   if (v == null) return fallback;
   if (typeof v === "string") {

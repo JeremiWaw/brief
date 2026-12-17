@@ -131,3 +131,23 @@ No push to a remote has been made (not authorized).
 3. Optional polish (P1, not started): focus/reader mode (reader only where lawful), AI auto-categorization.
 4. Deferred (P2 / unvalidated access): Reddit, Facebook, X, newsletter ingestion, website monitoring, multi-source synthesis,
    change detection, translation.
+
+## Revision 2026-12-18: personal newsletter
+Owner request: Brief becomes a personal newsletter (facts, no drama or filler, optional commentary from both sides / experts, source
+links secondary), stores far fewer articles, and stays free.
+- Data: migration 0005 — `editions` table (day/week, ai/extractive/failed, 60 days), sources `role` + `perspective`, `commentary`
+  preference; dropped feedback, enrichments, daily_briefs, image/search/date columns; articles trimmed to 3 days. On a copy of the
+  owner's DB: 1442 → 1012 articles, all 55 sources kept.
+- Ingest: 48 h window, 30 items per fetch, deterministic noise filter (tests: Polish/English drops and keeps).
+- Editions (`src/lib/edition/`): daily from the article pool, weekly from stored daily editions; AI via Groq `gpt-oss-120b`, batched
+  ≤ ~4.5K tokens per request; uncited stories dropped; take labels from sources; follows marked deterministically; categories the
+  model skips fall back to headlines with a note. Cadence (owner decision): one AI daily edition per day, one AI weekly edition per
+  finished week; regenerated only when section/commentary/follow settings change; one run per edition at a time (lease).
+- UI: Today, Week (running list / last week), Follows, Settings (sections, commentary, source role/perspective); feed, search,
+  article, recap and watchlist pages removed; demo rebuilt on fictional editions.
+- Sources: 8 commentary sources validated live (OKO.press, Do Rzeczy, Guardian Opinion, National Review, War on the Rocks,
+  Foreign Policy, Weszło, Bloody Elbow).
+- Verification: lint, typecheck, unit tests, `next build`; browser run on a production build (DB copy, AI off and on, 1440/375 px);
+  live Groq quality run (20 requests) with prompt fixes for language, invented facts, wrong actors and filler.
+- Known weaknesses: takes from short commentary snippets can overstate a position; occasional Polish grammar slips; the local
+  `.env.local` sets `GROQ_MODEL=openai/gpt-oss-20b` (overrides the 120b default) — the same may be set in Vercel.

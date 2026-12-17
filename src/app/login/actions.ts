@@ -14,7 +14,6 @@ export async function loginAction(_prev: { error: string; email?: string } | nul
   if (!email || !password) return { error: t.errMissing, email };
   let res: Awaited<ReturnType<typeof login>>;
   try {
-    // A misconfigured database must fail visibly, not leave the form spinning until the platform timeout.
     res = await Promise.race([
       login(email, password),
       new Promise<never>((_, reject) => setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "TIMEOUT" })), 20_000)),
@@ -27,7 +26,6 @@ export async function loginAction(_prev: { error: string; email?: string } | nul
     const messages = { not_configured: t.errConfig, rate_limited: t.errRate, invalid: t.errInvalid, session: t.errSession };
     return { error: messages[res.error], email };
   }
-  // Remember the owner's language on this device so the sign-in page matches it next time.
   const { language } = await getPreferences(res.userId);
   (await cookies()).set(LANG_COOKIE, language, { path: "/", sameSite: "lax", maxAge: 400 * 86400, secure: process.env.NODE_ENV === "production" });
   redirect("/");
@@ -38,7 +36,6 @@ export async function logoutAction() {
   redirect("/login");
 }
 
-/** Coarse, secret-free category of a database failure, shown to help fix the deployment configuration. */
 function dbErrorKind(e: unknown): string {
   const err = e as { code?: string; message?: string };
   const code = err?.code ?? "";

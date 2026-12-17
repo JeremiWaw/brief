@@ -19,18 +19,15 @@ function ownerConfig() {
   return { email, hash };
 }
 
-/** On Vercel both headers are set by the platform from the connecting client (not trusted from the request). */
-export async function clientIp(): Promise<string> {
+async function clientIp(): Promise<string> {
   const h = await headers();
   return (h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0] ?? "local").trim().slice(0, 64);
 }
 
-/** Fingerprint of the configured owner credentials; sessions only count while it matches (password change = sign-out everywhere). */
 function credentialFingerprint(cfg: { email: string; hash: string }): string {
   return sha256(`${cfg.email}\n${cfg.hash}`).slice(0, 32);
 }
 
-/** Fixed-window limiter stored in Postgres. Returns false when limit exceeded. */
 export async function rateLimit(key: string, limit: number, windowSeconds: number): Promise<boolean> {
   const row = await one<{ count: number }>(
     `insert into rate_limits(key, window_start, count) values ($1, now(), 1)
@@ -55,13 +52,10 @@ export async function login(emailRaw: string, password: string): Promise<LoginRe
   if (!ipOk || !globalOk) return { ok: false, error: "rate_limited" };
 
   const email = emailRaw.trim().toLowerCase();
-  // Always run the hash to keep timing uniform regardless of email match.
   const passOk = verifyPassword(password, cfg.hash);
   const emailOk = timingSafeEqualStr(email, cfg.email);
   if (!passOk || !emailOk) return { ok: false, error: "invalid" };
 
-  // Single-owner app: if BRIEF_OWNER_EMAIL was changed, the one existing owner account takes the new address and keeps
-  // its preferences, watchlist and stories. (Only the configured owner can reach this point.)
   const user =
     (await one<{ id: string }>(
       `update users set email = $1 where email <> $1 and (select count(*) from users) = 1
@@ -103,7 +97,6 @@ export async function getSession(): Promise<SessionUser | null> {
      where s.token_hash = $1 and s.expires_at > now() and s.credential_fp = $2`,
     [sha256(token), credentialFingerprint(cfg)],
   );
-  // Server-side allowlist: a session only counts while its user is still the configured owner.
   if (!row || row.email !== cfg.email) return null;
   return { id: row.id, email: row.email };
 }
@@ -121,7 +114,6 @@ export async function logout() {
   jar.delete(SESSION_COOKIE);
 }
 
-/** For route handlers: reject cross-origin state-changing requests (defense in depth with SameSite=Lax). */
 export async function assertSameOrigin(req: Request): Promise<boolean> {
   const origin = req.headers.get("origin");
   if (!origin) return req.method === "GET";

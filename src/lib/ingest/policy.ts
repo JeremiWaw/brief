@@ -1,11 +1,11 @@
-/** Pure scheduling policy for on-demand refresh. No timers; evaluated only when the client asks. */
-
-export const MIN_COOLDOWN_MINUTES = 15;
-export const MANUAL_FLOOR_MINUTES = 15;
-export const MAX_BACKOFF_MINUTES = 24 * 60;
+const MIN_COOLDOWN_MINUTES = 15;
+const MANUAL_FLOOR_MINUTES = 15;
+const MAX_BACKOFF_MINUTES = 24 * 60;
 export const LEASE_SECONDS = 90;
-export const RETENTION_DAYS = 30;
-export const MAX_ITEMS_PER_FETCH = 60;
+export const RETENTION_DAYS = 3;
+export const EDITION_RETENTION_DAYS = 60;
+export const MAX_ITEM_AGE_HOURS = 48;
+export const MAX_ITEMS_PER_FETCH = 30;
 
 export type Trigger = "open" | "manual";
 
@@ -26,7 +26,6 @@ export function configuredCooldown(
   return Math.max(MIN_COOLDOWN_MINUTES, v);
 }
 
-/** Exponential backoff after consecutive failures: 15, 30, 60 … capped at 24h. */
 export function backoffMinutes(failures: number): number {
   if (failures <= 0) return 0;
   return Math.min(MAX_BACKOFF_MINUTES, MIN_COOLDOWN_MINUTES * 2 ** (failures - 1));
@@ -34,7 +33,6 @@ export function backoffMinutes(failures: number): number {
 
 export function effectiveCooldown(s: PolicySource, trigger: Trigger, categoryDefaults: Record<string, number>, overrides: Record<string, number>): number {
   const base = trigger === "manual" ? MANUAL_FLOOR_MINUTES : configuredCooldown(s, categoryDefaults, overrides);
-  // Manual refresh still respects failure backoff, but capped at an hour so a user can retry a fixed source.
   const back = backoffMinutes(s.consecutive_failures);
   return Math.max(base, trigger === "manual" ? Math.min(back, 60) : back);
 }
