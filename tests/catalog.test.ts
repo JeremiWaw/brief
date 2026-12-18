@@ -5,7 +5,7 @@ import type * as DbMod from "@/lib/db";
 import { CATALOG_VERSION, CATEGORIES, PERSPECTIVES, SOURCE_CATALOG } from "@/lib/catalog";
 import { feedUrlFor } from "@/lib/feeds/adapters";
 
-const PORT = 54380;
+const PORT = 30380;
 const supported = SOURCE_CATALOG.flatMap((s) => (s.adapter === "unsupported" ? [] : [{ ...s, feedUrl: feedUrlFor(s.adapter, s.config) }]));
 const commentary = SOURCE_CATALOG.filter((s) => s.role === "commentary");
 

@@ -48,9 +48,9 @@ async function article(sourceId: string, title: string, category: string, storyK
 
 beforeAll(async () => {
   pg = await PGlite.create();
-  server = new PGLiteSocketServer({ db: pg, port: 54378, host: "127.0.0.1" });
+  server = new PGLiteSocketServer({ db: pg, port: 30378, host: "127.0.0.1" });
   await server.start();
-  process.env.DATABASE_URL = "postgres://postgres:postgres@127.0.0.1:54378/postgres";
+  process.env.DATABASE_URL = "postgres://postgres:postgres@127.0.0.1:30378/postgres";
   process.env.AI_DAILY_REQUEST_LIMIT = "20";
   delete process.env.GROQ_MODEL;
   db = await import("@/lib/db");

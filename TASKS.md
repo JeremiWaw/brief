@@ -34,6 +34,7 @@ Status legend: [x] done and verified · [~] partially done · [ ] not done. Deta
 - [x] Daily and weekly editions (AI + extractive), follows marking, commentary takes, POST /api/edition.
 - [x] UI: Today edition, Week, Follows, Settings (sections, commentary, source role/perspective); feed/search/article pages removed; demo updated.
 - [x] Validated commentary sources (left/right/expert).
+- [x] Pre-publication review: edition/refresh race fixed, test ports moved out of the ephemeral range, secrets scan, public README.
 - [x] Lint, typecheck, tests (167), build, e2e demo (64/64) and browser run on a production build; deploy: pushed to main (Vercel auto-deploy).
 
 ## Definition of done

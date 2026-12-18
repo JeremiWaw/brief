@@ -3,8 +3,11 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Period, WeekChoice } from "@/lib/types";
+import { openRefreshSettled } from "./open-refresh";
 
 type Status = "fetching" | "done" | "failed";
+
+const OPEN_REFRESH_WAIT_MS = 120_000;
 
 export function EditionLoader({ period, week, label, failedLabel }: {
   period: Period;
@@ -20,11 +23,14 @@ export function EditionLoader({ period, week, label, failedLabel }: {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    fetch("/api/edition", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(week ? { period, week } : { period }),
-    })
+    openRefreshSettled(OPEN_REFRESH_WAIT_MS)
+      .then(() =>
+        fetch("/api/edition", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(week ? { period, week } : { period }),
+        }),
+      )
       .then(async (res) => {
         if (res.status === 401) {
           router.push("/login");

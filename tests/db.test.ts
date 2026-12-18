@@ -8,7 +8,7 @@ let server: PGLiteSocketServer;
 let db: typeof DbMod;
 let ownerA: string;
 let ownerB: string;
-const PORT = 54377;
+const PORT = 30377;
 
 beforeAll(async () => {
   pg = await PGlite.create();

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { RefreshCw, AlertTriangle, Check } from "lucide-react";
 import type { RefreshResponse, SourceResult } from "@/lib/ingest/refresh";
 import { tr, type Lang } from "@/lib/i18n";
+import { settleOpenRefresh } from "./open-refresh";
 
 type State =
   | { phase: "idle" }
@@ -78,14 +79,18 @@ export function RefreshController({ lastRefresh, lang, autoOnOpen = true }: { la
   );
 
   useEffect(() => {
-    if (!autoOnOpen) return;
+    if (!autoOnOpen) {
+      settleOpenRefresh();
+      return;
+    }
     const timer = setTimeout(() => {
       let last = 0;
       try {
         last = Number(sessionStorage.getItem(OPEN_KEY) ?? 0);
         sessionStorage.setItem(OPEN_KEY, String(Date.now()));
       } catch {}
-      if (Date.now() - last > 10 * 60_000) void run("open");
+      if (Date.now() - last > 10 * 60_000) void run("open").finally(settleOpenRefresh);
+      else settleOpenRefresh();
     }, 0);
     return () => clearTimeout(timer);
   }, [autoOnOpen, run]);

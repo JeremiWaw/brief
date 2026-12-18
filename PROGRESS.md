@@ -151,3 +151,16 @@ links secondary), stores far fewer articles, and stays free.
   live Groq quality run (20 requests) with prompt fixes for language, invented facts, wrong actors and filler.
 - Known weaknesses: takes from short commentary snippets can overstate a position; occasional Polish grammar slips; the local
   `.env.local` sets `GROQ_MODEL=openai/gpt-oss-20b` (overrides the 120b default) — the same may be set in Vercel.
+
+## Pre-publication pass (2026-12-18)
+- Review of the main flow found one core bug: on the first visit of the day the AI edition request started together with the
+  on-open source refresh, so the day's AI edition could be written from the previous day's articles and then stay fixed (the
+  once-a-day cadence makes that permanent for the day). Fix: the edition loader waits until the on-open refresh has settled
+  (`src/components/open-refresh.ts`, 2-minute fallback). Verified in a browser against a production build: 7 refresh steps
+  finished at 10.1 s, the single edition request followed at 10.3 s.
+- Test flakiness: integration tests listened on fixed ports 54377–54380, inside Linux's ephemeral range (32768–60999), so a
+  database client's source port in TIME_WAIT could block the listener (`EADDRINUSE` on 3 consecutive runs). Moved to 30377–30380;
+  the suite then passed 3 runs in a row.
+- Secrets check: no API keys, connection strings with passwords, password hashes or `.env.local` in any commit (`git log -p`
+  scanned); personal emails appear only as commit-author metadata.
+- README rewritten for a public audience with screenshots of the fictional demo; unused create-next-app SVGs removed.

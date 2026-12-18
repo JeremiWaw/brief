@@ -21,9 +21,9 @@ const PASS = "a long owner passphrase";
 
 beforeAll(async () => {
   pg = await PGlite.create();
-  server = new PGLiteSocketServer({ db: pg, port: 54379, host: "127.0.0.1" });
+  server = new PGLiteSocketServer({ db: pg, port: 30379, host: "127.0.0.1" });
   await server.start();
-  process.env.DATABASE_URL = "postgres://postgres:postgres@127.0.0.1:54379/postgres";
+  process.env.DATABASE_URL = "postgres://postgres:postgres@127.0.0.1:30379/postgres";
   const { hashPassword } = await import("@/lib/auth/password");
   process.env.BRIEF_OWNER_EMAIL = "Owner@Example.com";
   process.env.BRIEF_OWNER_PASSWORD_HASH = hashPassword(PASS);
